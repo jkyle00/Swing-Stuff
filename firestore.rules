@@ -1,0 +1,234 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 160;
+    }
+
+    function authEmailKey() {
+      return request.auth.token.email.lower().replace('[^a-z0-9_\\-]', '_');
+    }
+
+    function isBootstrappedAdmin() {
+      return hasVerifiedEmail() && (
+        request.auth.token.email.lower() == 'swinghaven2024@gmail.com' ||
+        request.auth.token.email.lower() == 'kyle@swinghavendanceclub.com'
+      );
+    }
+
+    function isAdmin() {
+      return hasVerifiedEmail() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        exists(/databases/$(database)/documents/admins/$(authEmailKey()))
+      );
+    }
+
+    function isValidEmail(val) {
+      return val is string
+        && val.size() >= 3
+        && val.size() <= 160
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // --- Entity Validation Blueprints (Synchronicity with firebase-blueprint.json) ---
+    function isValidEvent(data) {
+      return data.keys().hasAll([
+        'monthAbbr', 'dayNum', 'weekdayAbbr', 'title', 'fullDate',
+        'timeRange', 'venue', 'address', 'subtitle', 'description',
+        'coverImage', 'facebookUrl', 'createdBy', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'monthAbbr', 'dayNum', 'weekdayAbbr', 'title', 'fullDate',
+        'timeRange', 'venue', 'address', 'subtitle', 'description',
+        'coverImage', 'facebookUrl', 'createdBy', 'createdAt'
+      ])
+      && data.monthAbbr is string && data.monthAbbr.size() >= 1 && data.monthAbbr.size() <= 12
+      && data.dayNum is string && data.dayNum.size() >= 1 && data.dayNum.size() <= 4
+      && data.weekdayAbbr is string && data.weekdayAbbr.size() >= 1 && data.weekdayAbbr.size() <= 12
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+      && data.fullDate is string && data.fullDate.size() >= 1 && data.fullDate.size() <= 120
+      && data.timeRange is string && data.timeRange.size() >= 1 && data.timeRange.size() <= 80
+      && data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 160
+      && data.address is string && data.address.size() >= 1 && data.address.size() <= 300
+      && data.subtitle is string && data.subtitle.size() <= 260
+      && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+      && data.coverImage is string && data.coverImage.size() >= 1 && data.coverImage.size() <= 1000
+      && data.facebookUrl is string && data.facebookUrl.size() >= 1 && data.facebookUrl.size() <= 1000
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSubscriber(data) {
+      return data.keys().hasAll(['firstName', 'lastName', 'email', 'phone', 'createdAt'])
+        && data.keys().hasOnly(['firstName', 'lastName', 'email', 'phone', 'createdAt'])
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && isValidEmail(data.email)
+        && data.phone is string && data.phone.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVolunteer(data) {
+      return data.keys().hasAll(['name', 'email', 'phone', 'roles', 'notes', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'roles', 'notes', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.phone is string && data.phone.size() <= 40
+        && data.roles is list
+        && data.roles.size() >= 1
+        && data.roles.size() <= 6
+        && data.roles[0] is string
+        && data.roles.hasOnly([
+          'Greeting & check-in',
+          'Setup & teardown',
+          'DJ / music',
+          'Teaching or helping with lessons',
+          'Photos & social media',
+          'Snacks & hospitality'
+        ])
+        && data.notes is string && data.notes.size() <= 1500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'message', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 3000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'addedBy', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSeedMarker(data) {
+      return data.keys().hasAll(['seededBy', 'createdAt'])
+        && data.keys().hasOnly(['seededBy', 'createdAt'])
+        && data.seededBy is string && data.seededBy.size() >= 1 && data.seededBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Public dance calendar events (publicly readable; admin-only writes)
+    match /events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create: if hasVerifiedEmail()
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if hasVerifiedEmail()
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'monthAbbr', 'dayNum', 'weekdayAbbr', 'title', 'fullDate',
+          'timeRange', 'venue', 'address', 'subtitle', 'description',
+          'coverImage', 'facebookUrl'
+        ])
+        && isAdmin();
+      allow delete: if hasVerifiedEmail() && isValidId(eventId) && isAdmin();
+    }
+
+    // Email list subscribers (PII: public create only; admin-only read/delete)
+    match /subscribers/{subscriberId} {
+      allow get: if hasVerifiedEmail() && isValidId(subscriberId) && isAdmin();
+      allow list: if hasVerifiedEmail() && isAdmin();
+      allow create: if isValidId(subscriberId)
+        && isValidSubscriber(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if hasVerifiedEmail() && isValidId(subscriberId) && isAdmin();
+    }
+
+    // Volunteer sign-ups (PII: public create only; admin-only read/delete)
+    match /volunteers/{volunteerId} {
+      allow get: if hasVerifiedEmail() && isValidId(volunteerId) && isAdmin();
+      allow list: if hasVerifiedEmail() && isAdmin();
+      allow create: if isValidId(volunteerId)
+        && isValidVolunteer(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if hasVerifiedEmail() && isValidId(volunteerId) && isAdmin();
+    }
+
+    // Contact form submissions (PII: public create only; admin-only read/delete)
+    match /contact_messages/{messageId} {
+      allow get: if hasVerifiedEmail() && isValidId(messageId) && isAdmin();
+      allow list: if hasVerifiedEmail() && isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if hasVerifiedEmail() && isValidId(messageId) && isAdmin();
+    }
+
+    // Admin allowlist (non-admins can only check their own exact doc; only admins can list/add/remove)
+    match /admins/{adminId} {
+      allow get: if hasVerifiedEmail() && isValidId(adminId) && (
+        adminId == request.auth.uid ||
+        adminId == authEmailKey() ||
+        isAdmin()
+      );
+      allow list: if hasVerifiedEmail() && isAdmin();
+      allow create: if hasVerifiedEmail()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if hasVerifiedEmail() && isValidId(adminId) && isAdmin();
+    }
+
+    // Seed sentinel (readable to avoid re-seeding; admin-only create once)
+    match /meta/{metaId} {
+      allow get: if isValidId(metaId);
+      allow list: if false;
+      allow create: if hasVerifiedEmail()
+        && isValidId(metaId)
+        && isValidSeedMarker(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}

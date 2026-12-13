@@ -1,0 +1,247 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "TallDeco";
+  src: url("/src/assets/brand/talldeco.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer base {
+  :root {
+    --background: #0B0A08;
+    --foreground: #F5EEDB;
+    --card: #15120D;
+    --card-foreground: #F5EEDB;
+    --primary: #0B0A08;
+    --primary-foreground: #F5EEDB;
+    --secondary: #1D1912;
+    --muted: #1A1711;
+    --muted-foreground: #C8BCA2;
+    --accent: #D4AF37;
+    --accent-bright: #F3DE9D;
+    --accent-deep: #8C6A1D;
+    --emerald: #1D4D38;
+    --border: rgba(212, 175, 55, 0.35);
+  }
+
+  body {
+    font-family: "Jost", "Century Gothic", ui-sans-serif, system-ui, sans-serif;
+    background-color: var(--background);
+    color: var(--foreground);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "TallDeco", "Jost", "Century Gothic", sans-serif;
+    letter-spacing: 0.03em;
+  }
+}
+
+/* Traditional Metallic Gold Gradients */
+.deco-gold-gradient {
+  background: linear-gradient(135deg, #F5E1A4 0%, #D4AF37 45%, #9E7820 100%);
+  color: #0B0A08;
+}
+
+.deco-gold-gradient:hover {
+  background: linear-gradient(135deg, #FAECBE 0%, #E2BE48 45%, #B48A28 100%);
+}
+
+.deco-gold-text {
+  background: linear-gradient(180deg, #FAF0CA 0%, #D4AF37 58%, #A27B22 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.deco-gold-rule {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 175, 55, 0.35) 15%,
+    #F3DE9D 50%,
+    rgba(212, 175, 55, 0.35) 85%,
+    transparent 100%
+  );
+}
+
+/* Traditional Art Deco Stepped Double Frame & Corner Spires */
+.deco-frame {
+  position: relative;
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  box-shadow:
+    inset 0 0 0 1px rgba(212, 175, 55, 0.08),
+    0 20px 44px -26px rgba(0, 0, 0, 0.9);
+}
+
+.deco-frame::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  background:
+    linear-gradient(135deg, #F3DE9D, #B48A28) left top / 24px 2px no-repeat,
+    linear-gradient(180deg, #F3DE9D, #B48A28) left top / 2px 24px no-repeat,
+    linear-gradient(225deg, #F3DE9D, #B48A28) right top / 24px 2px no-repeat,
+    linear-gradient(180deg, #F3DE9D, #B48A28) right top / 2px 24px no-repeat,
+    linear-gradient(135deg, #F3DE9D, #B48A28) left bottom / 24px 2px no-repeat,
+    linear-gradient(0deg, #F3DE9D, #B48A28) left bottom / 2px 24px no-repeat,
+    linear-gradient(225deg, #F3DE9D, #B48A28) right bottom / 24px 2px no-repeat,
+    linear-gradient(0deg, #F3DE9D, #B48A28) right bottom / 2px 24px no-repeat;
+}
+
+/* Architectural Fluted & Sunburst Dark Textures */
+.deco-fluted-dark {
+  background-image:
+    linear-gradient(to right, rgba(212, 175, 55, 0.035) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 0%, rgba(212, 175, 55, 0.09) 0%, transparent 60%);
+  background-size: 56px 100%, 100% 100%;
+}
+
+.deco-chevron-dark {
+  background-color: #0E0C09;
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      rgba(212, 175, 55, 0.065) 0px,
+      rgba(212, 175, 55, 0.065) 1px,
+      transparent 1px,
+      transparent 22px
+    ),
+    repeating-linear-gradient(
+      225deg,
+      rgba(212, 175, 55, 0.065) 0px,
+      rgba(212, 175, 55, 0.065) 1px,
+      transparent 1px,
+      transparent 22px
+    );
+}
+
+.deco-sunburst-panel {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(212, 175, 55, 0.14) 0%, transparent 62%),
+    linear-gradient(180deg, #16130E 0%, #0E0C09 100%);
+}
+
+/* Art Deco Header & Hero Animations (compositor-only: transform & opacity) */
+@keyframes deco-sunburst-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes deco-sunburst-counter {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes deco-gold-shimmer {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(220%);
+    opacity: 0;
+  }
+}
+
+@keyframes deco-hero-drift {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.06) translate3d(-0.6%, -0.8%, 0);
+  }
+}
+
+@keyframes deco-diamond-glint {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.animate-deco-spin {
+  animation: deco-sunburst-spin 54s linear infinite;
+  will-change: transform;
+}
+
+.animate-deco-counter {
+  animation: deco-sunburst-counter 72s linear infinite;
+  will-change: transform;
+}
+
+.animate-deco-shimmer {
+  animation: deco-gold-shimmer 4.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-deco-hero-drift {
+  animation: deco-hero-drift 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-deco-glint {
+  animation: deco-diamond-glint 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Supplied Metropolitan Art Deco SVG Header Line-Draw Animation */
+.sh-metro-draw path,
+.sh-metro-draw rect {
+  fill: none;
+  stroke: url(#sh-metro-gold);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: sh-metro-draw 2.8s cubic-bezier(0.35, 0.1, 0.25, 1) forwards;
+}
+
+@keyframes sh-metro-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+*:focus-visible {
+  outline: 2px solid #F3DE9D;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-metro-draw path,
+  .sh-metro-draw rect {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

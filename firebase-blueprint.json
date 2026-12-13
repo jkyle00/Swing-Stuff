@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "SwingEvent": {
+      "title": "SwingEvent",
+      "description": "A Swing Haven social dance or lesson event displayed on the public calendar.",
+      "type": "object",
+      "properties": {
+        "monthAbbr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "dayNum": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "weekdayAbbr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fullDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "timeRange": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "venue": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 260
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "coverImage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "facebookUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "monthAbbr",
+        "dayNum",
+        "weekdayAbbr",
+        "title",
+        "fullDate",
+        "timeRange",
+        "venue",
+        "address",
+        "subtitle",
+        "description",
+        "coverImage",
+        "facebookUrl",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "EmailSubscriber": {
+      "title": "EmailSubscriber",
+      "description": "Email list sign-up submitted by a club visitor.",
+      "type": "object",
+      "properties": {
+        "firstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lastName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["firstName", "lastName", "email", "phone", "createdAt"]
+    },
+    "VolunteerSubmission": {
+      "title": "VolunteerSubmission",
+      "description": "Volunteer sign-up submitted by a community member.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "roles": {
+          "type": "array",
+          "description": "Selected volunteer roles (1 to 6 allowed role labels)."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "email", "phone", "roles", "notes", "createdAt"]
+    },
+    "ContactSubmission": {
+      "title": "ContactSubmission",
+      "description": "Contact message sent from the website to club organizers.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "email", "message", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Allowlisted club organizer authorized to manage events and view submissions.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    },
+    "SeedMarker": {
+      "title": "SeedMarker",
+      "description": "Sentinel record marking that default initial events have been initialized.",
+      "type": "object",
+      "properties": {
+        "seededBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seededBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/SwingEvent" },
+      "description": "Publicly readable swing dance events; admin-only write and delete."
+    },
+    "/subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/EmailSubscriber" },
+      "description": "Publicly creatable email list sign-ups; admin-only read and delete."
+    },
+    "/volunteers/{volunteerId}": {
+      "schema": { "$ref": "#/entities/VolunteerSubmission" },
+      "description": "Publicly creatable volunteer submissions; admin-only read and delete."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactSubmission" },
+      "description": "Publicly creatable contact messages; admin-only read and delete."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin allowlist entries managed by verified club admins."
+    },
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SeedMarker" },
+      "description": "One-time initialization sentinel written by an admin."
+    }
+  }
+}

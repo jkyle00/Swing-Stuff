@@ -1,0 +1,8 @@
+{
+  "name": "Swing Haven",
+  "description": "Upcoming swing dances in Anderson, Indiana. No partner or experience needed — come dance with Swing Haven.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
