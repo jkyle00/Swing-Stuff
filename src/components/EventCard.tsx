@@ -1,22 +1,27 @@
 import React from 'react';
 import { Clock, ExternalLink, MapPin } from 'lucide-react';
-import { SwingEvent } from '../data/siteData';
+import { DEFAULT_EVENT_COVER, SwingEvent } from '../data/siteData';
 
 export function EventCard({ event }: { event: SwingEvent }) {
   const isFacebook = /facebook\.com|fb\.me/i.test(event.facebookUrl);
+  const rawCover = event.coverImage?.trim() || '';
+  const resolvedCover =
+    !rawCover || rawCover === '/src/assets/brand/event-cover-coop.jpg'
+      ? DEFAULT_EVENT_COVER
+      : rawCover;
 
   return (
     <article className="deco-frame bg-[#15120D] overflow-hidden flex flex-col">
       {/* Event Cover Photo */}
       <div className="relative h-40 sm:h-44 bg-[#0B0A08] overflow-hidden border-b border-[#D4AF37]/30 shrink-0">
         <img
-          src={event.coverImage || '/src/assets/brand/event-cover-coop.jpg'}
+          src={resolvedCover}
           alt={event.title}
           onError={(e) => {
             const img = e.currentTarget;
             if (!img.dataset.fallbackApplied) {
               img.dataset.fallbackApplied = 'true';
-              img.src = '/src/assets/brand/event-cover-coop.jpg';
+              img.src = DEFAULT_EVENT_COVER;
             }
           }}
           className="w-full h-full object-cover"

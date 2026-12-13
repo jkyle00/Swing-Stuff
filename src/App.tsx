@@ -54,8 +54,14 @@ const VALID_PATHS: RoutePath[] = [
   '/admin',
 ];
 
+const BASE_PREFIX = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+
 function normalizePath(pathname: string): RoutePath {
-  const clean = pathname.replace(/\/+$/, '') || '/';
+  let clean = pathname;
+  if (BASE_PREFIX && clean.startsWith(BASE_PREFIX)) {
+    clean = clean.slice(BASE_PREFIX.length) || '/';
+  }
+  clean = clean.replace(/\/+$/, '') || '/';
   return (VALID_PATHS.includes(clean as RoutePath) ? clean : '/') as RoutePath;
 }
 
@@ -410,7 +416,8 @@ export default function App() {
 
   const navigate = (path: RoutePath) => {
     if (path !== currentPath) {
-      window.history.pushState({}, '', path);
+      const targetUrl = path === '/' ? BASE_PREFIX || '/' : `${BASE_PREFIX}${path}`;
+      window.history.pushState({}, '', targetUrl);
       setCurrentPath(path);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });

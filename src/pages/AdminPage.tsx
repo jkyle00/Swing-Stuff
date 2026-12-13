@@ -12,7 +12,7 @@ import {
   Trash2,
   UserPlus,
 } from 'lucide-react';
-import { RoutePath, SITE_INFO, SwingEvent } from '../data/siteData';
+import { DEFAULT_EVENT_COVER, RoutePath, SITE_INFO, SwingEvent } from '../data/siteData';
 import {
   BOOTSTRAPPED_ADMIN_EMAILS,
   signInWithGooglePopup,
@@ -268,9 +268,10 @@ export function AdminPage({
       throw new Error('Verified admin sign-in is required.');
     }
 
+    let staticHostFallback = false;
     try {
       const idToken = await user.getIdToken();
-      const response = await fetch('/api/import-event', {
+      const response = await fetch(`${import.meta.env.BASE_URL}api/import-event`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -281,6 +282,10 @@ export function AdminPage({
 
       if (response.ok) {
         return (await response.json()) as ImportedEventData;
+      }
+
+      if (response.status === 404 || response.status === 405) {
+        staticHostFallback = true;
       }
 
       const payload = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -299,7 +304,13 @@ export function AdminPage({
       }
     }
 
-    return deriveFallbackEventFromUrl(normalized);
+    const fallback = deriveFallbackEventFromUrl(normalized);
+    fallback.coverImage = DEFAULT_EVENT_COVER;
+    if (staticHostFallback) {
+      fallback.sourceNote =
+        'Basic link details filled (full live link scraping requires a Node server). Review date, time, and venue below.';
+    }
+    return fallback;
   }
 
   const populateFieldsFromImported = (imported: ImportedEventData) => {
@@ -382,8 +393,7 @@ export function AdminPage({
           address: address.trim() || imported.address || 'Anderson, Indiana',
           subtitle: subtitle.trim() || imported.subtitle,
           description: description.trim() || imported.description,
-          coverImage:
-            coverImage.trim() || imported.coverImage || '/src/assets/brand/event-cover-coop.jpg',
+          coverImage: coverImage.trim() || imported.coverImage || DEFAULT_EVENT_COVER,
           facebookUrl: imported.facebookUrl,
         });
 
@@ -416,7 +426,7 @@ export function AdminPage({
         address: address.trim() || 'Anderson, Indiana',
         subtitle: subtitle.trim() || 'Swing Haven — Lesson & Social Dance',
         description: description.trim(),
-        coverImage: coverImage.trim() || '/src/assets/brand/event-cover-coop.jpg',
+        coverImage: coverImage.trim() || DEFAULT_EVENT_COVER,
         facebookUrl: SITE_INFO.facebookUrl,
       });
 

@@ -1,3 +1,7 @@
+import logoOnDarkImg from '../assets/brand/swing-haven-logo-on-dark.png';
+import heroSwingImg from '../assets/brand/hero-swing.jpg';
+import coopCoverImg from '../assets/brand/event-cover-coop.jpg';
+
 export type RoutePath =
   | '/'
   | '/events'
@@ -25,6 +29,8 @@ export interface SwingEvent {
   facebookUrl: string;
 }
 
+export const DEFAULT_EVENT_COVER = coopCoverImg;
+
 export const SITE_INFO = {
   name: 'Swing Haven',
   location: 'Anderson, Indiana',
@@ -32,8 +38,8 @@ export const SITE_INFO = {
   email: 'kyle@swinghavendanceclub.com',
   facebookUrl: 'https://www.facebook.com/share/1JU6Pizcqt/?mibextid=wwXIfr',
   instagramUrl: 'https://www.instagram.com/swinghaven2024',
-  logoOnDark: '/src/assets/brand/swing-haven-logo-on-dark.png',
-  heroImage: '/src/assets/brand/hero-swing.jpg',
+  logoOnDark: logoOnDarkImg,
+  heroImage: heroSwingImg,
 };
 
 export const INITIAL_EVENTS: SwingEvent[] = [
@@ -50,7 +56,7 @@ export const INITIAL_EVENTS: SwingEvent[] = [
     subtitle: 'Swing Haven First and Third Tuesdays — Lesson & Social Dance',
     description:
       'Join us at the Crystal Coop for an evening of swing dancing, learning, and community! $10 entry at the door.',
-    coverImage: '/src/assets/brand/event-cover-coop.jpg',
+    coverImage: coopCoverImg,
     facebookUrl:
       'https://www.facebook.com/events/the-crystal-coop/swing-night-at-the-coop/1128115863375311/',
   },
