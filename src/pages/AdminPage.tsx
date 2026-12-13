@@ -1630,10 +1630,14 @@ export function AdminPage({
 
               <form onSubmit={handleSaveImporterSubmit} className="flex flex-col sm:flex-row gap-2">
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={importerUrlInput}
                   onChange={(e) => setImporterUrlInput(e.target.value)}
-                  placeholder="https://swinghaven-event-import.yourname.workers.dev"
+                  placeholder="https://swing-stuff.yourname.workers.dev"
                   aria-label="Facebook Importer Service URL"
                   className="flex-1 px-3.5 py-2 text-sm bg-[#0B0A08] border border-[#D4AF37]/35 text-[#F5EEDB] placeholder:text-[#7D7461]"
                 />

@@ -1,6 +1,7 @@
 name = "swing-stuff"
 main = "worker/src/index.ts"
 compatibility_date = "2025-12-01"
+workers_dev = true
 
 [vars]
 ALLOWED_ORIGINS = "https://swinghavendanceclub.com,https://www.swinghavendanceclub.com"

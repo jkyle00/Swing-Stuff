@@ -592,25 +592,34 @@ export default function App() {
     if (!user || !isAdmin) {
       throw new Error('Admin sign-in is required.');
     }
-    const trimmed = rawUrl.trim().replace(/\/api\/import-event\/?$/i, '').replace(/\/+$/, '');
-    if (trimmed) {
+    let cleaned = rawUrl
+      .trim()
+      .replace(/\/(?:api\/import-event|health)\/?$/i, '')
+      .replace(/\/+$/, '');
+    if (cleaned) {
+      if (/^http:\/\//i.test(cleaned)) {
+        cleaned = cleaned.replace(/^http:\/\//i, 'https://');
+      } else if (!/^https:\/\//i.test(cleaned)) {
+        cleaned = `https://${cleaned}`;
+      }
       let parsed: URL;
       try {
-        parsed = new URL(trimmed);
+        parsed = new URL(cleaned);
       } catch {
-        throw new Error('Please enter a valid https:// Worker URL.');
+        throw new Error('Please enter a valid Worker URL (for example, https://swing-stuff.yourname.workers.dev).');
       }
       if (parsed.protocol !== 'https:' || !parsed.hostname.includes('.')) {
-        throw new Error('The importer endpoint must use https://.');
+        throw new Error('The importer endpoint must be a valid https:// URL.');
       }
-      if (trimmed.length > SCHEMA_LIMITS.importerSettings.endpointUrl) {
+      cleaned = `${parsed.origin}${parsed.pathname.replace(/\/(?:api\/import-event|health)\/?$/i, '').replace(/\/+$/, '')}`;
+      if (cleaned.length > SCHEMA_LIMITS.importerSettings.endpointUrl) {
         throw new Error('Importer URL is too long (maximum 300 characters).');
       }
     }
 
     try {
       await setDoc(doc(db, 'settings', 'importer'), {
-        endpointUrl: trimmed,
+        endpointUrl: cleaned,
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
       });
