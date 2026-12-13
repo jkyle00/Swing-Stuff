@@ -71,6 +71,9 @@ export const SCHEMA_LIMITS = {
     email: 160,
     addedBy: 160,
   },
+  importerSettings: {
+    endpointUrl: 300,
+  },
 } as const;
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

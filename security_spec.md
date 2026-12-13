@@ -20,3 +20,4 @@
 11. Unbounded/invalid `roles` array on `/volunteers/{id}` (`roles: ["arbitrary-hack"]` or `roles.size() > 6`) -> Denied (`roles.hasOnly(...)` + size bound).
 12. Poisoned document ID (`/events/invalid!id` or > 128 chars) -> Denied (`isValidId()`).
 13. Unsafe or oversized `coverImage` (`javascript:...` URI, > 260,000 chars, or non-admin cover update) -> Denied (`isValidCoverImage()` + `isAdmin()`).
+14. Non-admin read/write or non-HTTPS URL write on `/settings/importer` -> Denied (`isAdmin()` + `isValidImporterSettings()`).

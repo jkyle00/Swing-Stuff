@@ -95,6 +95,7 @@ export default function App() {
   const [volunteers, setVolunteers] = useState<VolunteerSubmission[]>([]);
   const [messages, setMessages] = useState<ContactSubmission[]>([]);
   const [adminRecords, setAdminRecords] = useState<AdminRecordEntry[]>([]);
+  const [firestoreImporterUrl, setFirestoreImporterUrl] = useState('');
 
   const seedAttemptedRef = useRef(false);
   const autoCleanedIdsRef = useRef<Set<string>>(new Set());
@@ -284,6 +285,7 @@ export default function App() {
       setVolunteers([]);
       setMessages([]);
       setAdminRecords([]);
+      setFirestoreImporterUrl('');
       return;
     }
 
@@ -373,11 +375,26 @@ export default function App() {
       }
     );
 
+    const unsubImporter = onSnapshot(
+      doc(db, 'settings', 'importer'),
+      (snap) => {
+        if (snap.exists()) {
+          setFirestoreImporterUrl(String(snap.data().endpointUrl ?? '').trim());
+        } else {
+          setFirestoreImporterUrl('');
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, 'settings/importer');
+      }
+    );
+
     return () => {
       unsubSubs();
       unsubVols();
       unsubMsgs();
       unsubAdmins();
+      unsubImporter();
     };
   }, [authReady, isAdmin, user?.uid]);
 
@@ -571,6 +588,43 @@ export default function App() {
     }
   };
 
+  const handleSaveImporterUrl = async (rawUrl: string) => {
+    if (!user || !isAdmin) {
+      throw new Error('Admin sign-in is required.');
+    }
+    const trimmed = rawUrl.trim().replace(/\/api\/import-event\/?$/i, '').replace(/\/+$/, '');
+    if (trimmed) {
+      let parsed: URL;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        throw new Error('Please enter a valid https:// Worker URL.');
+      }
+      if (parsed.protocol !== 'https:' || !parsed.hostname.includes('.')) {
+        throw new Error('The importer endpoint must use https://.');
+      }
+      if (trimmed.length > SCHEMA_LIMITS.importerSettings.endpointUrl) {
+        throw new Error('Importer URL is too long (maximum 300 characters).');
+      }
+    }
+
+    try {
+      await setDoc(doc(db, 'settings', 'importer'), {
+        endpointUrl: trimmed,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/importer');
+    }
+  };
+
+  const envImporterUrl = (import.meta.env.VITE_EVENT_IMPORT_URL || '')
+    .trim()
+    .replace(/\/api\/import-event\/?$/i, '')
+    .replace(/\/+$/, '');
+  const importerServiceUrl = firestoreImporterUrl || envImporterUrl;
+
   return (
     <div className="flex min-h-screen flex-col bg-[#0B0A08] text-[#F5EEDB] deco-fluted-dark">
       <a
@@ -604,6 +658,8 @@ export default function App() {
             volunteers={volunteers}
             messages={messages}
             adminRecords={adminRecords}
+            importerServiceUrl={importerServiceUrl}
+            onSaveImporterUrl={handleSaveImporterUrl}
             onNavigate={navigate}
             onAddEvent={handleAddEvent}
             onUpdateEventCover={handleUpdateEventCover}

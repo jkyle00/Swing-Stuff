@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -66,6 +66,8 @@ interface AdminPageProps {
   volunteers: VolunteerSubmission[];
   messages: ContactSubmission[];
   adminRecords: AdminRecordEntry[];
+  importerServiceUrl: string;
+  onSaveImporterUrl: (url: string) => Promise<void>;
   onNavigate: (path: RoutePath) => void;
   onAddEvent: (ev: Omit<SwingEvent, 'id'>) => Promise<void>;
   onUpdateEventCover: (id: string, coverImage: string) => Promise<void>;
@@ -97,6 +99,8 @@ export function AdminPage({
   volunteers,
   messages,
   adminRecords,
+  importerServiceUrl,
+  onSaveImporterUrl,
   onNavigate,
   onAddEvent,
   onUpdateEventCover,
@@ -148,6 +152,15 @@ export function AdminPage({
   const [adminActionMsg, setAdminActionMsg] = useState('');
   const [adminActionErr, setAdminActionErr] = useState('');
   const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+
+  const [importerUrlInput, setImporterUrlInput] = useState(importerServiceUrl);
+  const [isSavingImporter, setIsSavingImporter] = useState(false);
+  const [importerSaveMsg, setImporterSaveMsg] = useState('');
+  const [importerSaveErr, setImporterSaveErr] = useState('');
+
+  useEffect(() => {
+    setImporterUrlInput(importerServiceUrl);
+  }, [importerServiceUrl]);
 
   const hasLink = eventLink.trim().length > 0;
   const hasManualCover = coverSource === 'upload' || coverSource === 'url';
@@ -310,10 +323,14 @@ export function AdminPage({
       throw new Error('Verified admin sign-in is required.');
     }
 
+    const targetEndpoint = importerServiceUrl
+      ? `${importerServiceUrl}/api/import-event`
+      : `${import.meta.env.BASE_URL}api/import-event`;
+
     let staticHostFallback = false;
     try {
       const idToken = await user.getIdToken();
-      const response = await fetch(`${import.meta.env.BASE_URL}api/import-event`, {
+      const response = await fetch(targetEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -338,7 +355,7 @@ export function AdminPage({
         return data;
       }
 
-      if (response.status === 404 || response.status === 405) {
+      if (!importerServiceUrl && (response.status === 404 || response.status === 405)) {
         staticHostFallback = true;
       } else {
         const payload = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -352,9 +369,17 @@ export function AdminPage({
         (err.message.includes('not allowed') ||
           err.message.includes('required') ||
           err.message.includes('Invalid') ||
-          err.message.includes('provide'))
+          err.message.includes('provide') ||
+          err.message.includes('supported') ||
+          err.message.includes('allowlist') ||
+          err.message.includes('Too many'))
       ) {
         throw err;
+      }
+      if (importerServiceUrl) {
+        throw new Error(
+          'Could not reach the configured Facebook Importer Service URL. Check that your Cloudflare Worker URL is deployed and saved under "Facebook Importer Service".'
+        );
       }
     }
 
@@ -362,11 +387,11 @@ export function AdminPage({
     fallback.coverImage = '';
     fallback.coverStatus = staticHostFallback ? 'static_host_unsupported' : 'unavailable';
     fallback.coverMessage = staticHostFallback
-      ? 'Automatic Facebook cover retrieval is unavailable on static GitHub Pages hosting (no server proxy). Upload the cover image from your computer or paste a direct image URL below.'
+      ? 'Automatic Facebook cover retrieval on swinghavendanceclub.com needs your free Cloudflare Worker URL connected under "Facebook Importer Service" below—or upload the cover image manually.'
       : 'Could not retrieve the cover image from that link automatically. Upload the cover image from your computer or paste a direct image URL below.';
     if (staticHostFallback) {
       fallback.sourceNote =
-        'Basic link details filled (live scraping and automatic Facebook cover retrieval are unavailable on static hosting). Review details and upload a cover image below.';
+        'Basic link details filled. Connect your Cloudflare Worker URL below for full automatic Facebook event & cover import, or edit fields manually.';
     }
     return fallback;
   }
@@ -791,6 +816,25 @@ export function AdminPage({
       setAdminActionErr(err instanceof Error ? err.message : 'Could not add admin.');
     } finally {
       setIsAddingAdmin(false);
+    }
+  };
+
+  const handleSaveImporterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setImporterSaveMsg('');
+    setImporterSaveErr('');
+    setIsSavingImporter(true);
+    try {
+      await onSaveImporterUrl(importerUrlInput);
+      setImporterSaveMsg(
+        importerUrlInput.trim()
+          ? 'Automatic Facebook Importer connected and saved for all club admins.'
+          : 'Cleared custom importer URL (using local server if available).'
+      );
+    } catch (err) {
+      setImporterSaveErr(err instanceof Error ? err.message : 'Could not save importer URL.');
+    } finally {
+      setIsSavingImporter(false);
     }
   };
 
@@ -1563,6 +1607,56 @@ export function AdminPage({
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* External Serverless Importer Endpoint Configuration */}
+            <div className="deco-frame bg-[#15120D] p-7 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold deco-gold-text">
+                    Facebook Importer Service
+                  </h2>
+                  <DecoDivider />
+                </div>
+                <span className="text-[11px] uppercase tracking-[0.12em] text-[#F3DE9D]">
+                  {importerServiceUrl ? 'Connected' : 'Local / Not connected'}
+                </span>
+              </div>
+
+              <p className="text-xs text-[#C8BCA2] leading-relaxed">
+                Paste your free Cloudflare Worker URL once so automatic Facebook event &amp; cover import works directly on{' '}
+                <span className="text-[#F5EEDB]">swinghavendanceclub.com</span> with no code edits or rebuilds.
+              </p>
+
+              <form onSubmit={handleSaveImporterSubmit} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={importerUrlInput}
+                  onChange={(e) => setImporterUrlInput(e.target.value)}
+                  placeholder="https://swinghaven-event-import.yourname.workers.dev"
+                  aria-label="Facebook Importer Service URL"
+                  className="flex-1 px-3.5 py-2 text-sm bg-[#0B0A08] border border-[#D4AF37]/35 text-[#F5EEDB] placeholder:text-[#7D7461]"
+                />
+                <button
+                  type="submit"
+                  disabled={isSavingImporter}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] deco-gold-gradient border border-[#F5E1A4]/60 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isSavingImporter && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  {isSavingImporter ? 'Saving...' : 'Save URL'}
+                </button>
+              </form>
+
+              {importerSaveMsg && (
+                <p className="text-xs text-[#A8E6C3]" role="status">
+                  {importerSaveMsg}
+                </p>
+              )}
+              {importerSaveErr && (
+                <p className="text-xs text-[#F5A8A3]" role="alert">
+                  {importerSaveErr}
+                </p>
+              )}
             </div>
           </div>
         </div>

@@ -233,6 +233,29 @@
         }
       },
       "required": ["seededBy", "createdAt"]
+    },
+    "ImporterSettings": {
+      "title": "ImporterSettings",
+      "description": "Endpoint URL configuration for the external serverless Facebook event importer.",
+      "type": "object",
+      "properties": {
+        "endpointUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "pattern": "^(|https:\\/\\/[^\\s]+)$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["endpointUrl", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -259,6 +282,10 @@
     "/meta/{metaId}": {
       "schema": { "$ref": "#/entities/SeedMarker" },
       "description": "One-time initialization sentinel written by an admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ImporterSettings" },
+      "description": "Admin-only application settings including the external event importer URL."
     }
   }
 }

@@ -153,6 +153,16 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidImporterSettings(data) {
+      return data.keys().hasAll(['endpointUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['endpointUrl', 'updatedBy', 'updatedAt'])
+        && data.endpointUrl is string
+        && data.endpointUrl.size() <= 300
+        && (data.endpointUrl == '' || data.endpointUrl.matches('^https://[^\\s]+$'))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Public dance calendar events (publicly readable; admin-only writes)
@@ -240,6 +250,26 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && isAdmin();
       allow update, delete: if false;
+    }
+
+    // Admin-only importer endpoint configuration
+    match /settings/{settingId} {
+      allow get: if hasVerifiedEmail()
+        && isValidId(settingId)
+        && settingId == 'importer'
+        && isAdmin();
+      allow list: if false;
+      allow create, update: if hasVerifiedEmail()
+        && isValidId(settingId)
+        && settingId == 'importer'
+        && isValidImporterSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if hasVerifiedEmail()
+        && isValidId(settingId)
+        && settingId == 'importer'
+        && isAdmin();
     }
   }
 }
