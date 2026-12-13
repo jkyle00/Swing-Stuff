@@ -36,8 +36,9 @@ export function Footer({ onNavigate }: FooterProps) {
               />
             </a>
             <p className="text-sm text-[#C8BCA2] max-w-sm leading-relaxed">
-              A swing dance club in Anderson, Indiana. Everyone is welcome — no partner or
-              experience needed.
+              A swing dance club based in Anderson, Indiana — welcoming dancers from Muncie,
+              Noblesville, Fishers, Indianapolis, Kokomo, Marion, Richmond, and Fort Wayne. No
+              partner or experience needed.
             </p>
             <div className="flex items-center gap-4 text-xs uppercase tracking-[0.16em]">
               <a

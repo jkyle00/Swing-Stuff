@@ -9,7 +9,7 @@ export function HirePage() {
       <PageIntro
         eyebrow="Hire dancers"
         title="Bring swing to your event"
-        description="Swing Haven dancers are available for hire — for corporate events or anything else you have in mind. Tell us about your event and we'll work out the details together."
+        description="Swing Haven dancers are available across Anderson, Central Indiana, Richmond, and Fort Wayne — for corporate events, weddings, or anything else you have in mind."
       />
 
       <section className="mx-auto max-w-4xl space-y-14 px-4 py-12 sm:py-16">

@@ -9,7 +9,7 @@ export function LessonsPage() {
       <PageIntro
         eyebrow="Lessons"
         title="Private & group lessons"
-        description="Learn to swing on your own schedule. Email us for more information and to set up a time."
+        description="Learn to swing on your own schedule in Anderson and surrounding Indiana communities — including Muncie, Noblesville, Fishers, Indianapolis, Richmond, and Fort Wayne."
       />
 
       <section className="mx-auto max-w-4xl space-y-12 px-4 py-12 sm:py-16">

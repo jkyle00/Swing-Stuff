@@ -42,6 +42,7 @@ import {
   SCHEMA_LIMITS,
 } from './firebase';
 import { getEventStartTimestampMs, isEventFinished } from './utils/eventLinkParser';
+import { applyRouteSeo } from './utils/seoManager';
 
 const VALID_PATHS: RoutePath[] = [
   '/',
@@ -431,6 +432,10 @@ export default function App() {
   const events: SwingEvent[] = rawEvents
     .filter((ev) => !isEventFinished(ev, nowMs))
     .sort((a, b) => getEventStartTimestampMs(a) - getEventStartTimestampMs(b));
+
+  useEffect(() => {
+    applyRouteSeo(currentPath, events);
+  }, [currentPath, events]);
 
   const navigate = (path: RoutePath) => {
     if (path !== currentPath) {
