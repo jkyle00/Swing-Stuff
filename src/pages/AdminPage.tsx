@@ -1,18 +1,23 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   CheckCircle2,
+  Image as ImageIcon,
   Link2,
   Loader2,
   Lock,
   LogOut,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
-import { DEFAULT_EVENT_COVER, RoutePath, SITE_INFO, SwingEvent } from '../data/siteData';
+import { RoutePath, SITE_INFO, SwingEvent } from '../data/siteData';
 import {
   BOOTSTRAPPED_ADMIN_EMAILS,
   signInWithGooglePopup,
@@ -24,7 +29,15 @@ import {
   getNextTuesdayDate,
   type ImportedEventData,
 } from '../utils/eventLinkParser';
+import {
+  compressDataUrlIfNeeded,
+  isCoopEventIdentity,
+  isLegacyOrBrokenCover,
+  processCoverImageFile,
+  validateExternalCoverUrl,
+} from '../utils/coverImageUtils';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { EventCoverPlaceholder } from '../components/EventCoverPlaceholder';
 import { VolunteerSubmission } from './VolunteersPage';
 import { ContactSubmission } from './ContactPage';
 import { EmailSubscriber } from './JoinPage';
@@ -34,6 +47,13 @@ export interface AdminRecordEntry {
   email: string;
   addedBy: string;
   createdAt: string;
+}
+
+type CoverSourceKind = 'none' | 'auto' | 'upload' | 'url';
+
+interface CoverNotice {
+  tone: 'success' | 'warning' | 'neutral';
+  text: string;
 }
 
 interface AdminPageProps {
@@ -48,6 +68,7 @@ interface AdminPageProps {
   adminRecords: AdminRecordEntry[];
   onNavigate: (path: RoutePath) => void;
   onAddEvent: (ev: Omit<SwingEvent, 'id'>) => Promise<void>;
+  onUpdateEventCover: (id: string, coverImage: string) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
   onAddAdmin: (email: string) => Promise<void>;
   onRemoveAdmin: (id: string) => Promise<void>;
@@ -78,6 +99,7 @@ export function AdminPage({
   adminRecords,
   onNavigate,
   onAddEvent,
+  onUpdateEventCover,
   onDeleteEvent,
   onAddAdmin,
   onRemoveAdmin,
@@ -97,11 +119,30 @@ export function AdminPage({
   const [subtitle, setSubtitle] = useState('');
   const [description, setDescription] = useState('');
   const [coverImage, setCoverImage] = useState('');
+  const [coverSource, setCoverSource] = useState<CoverSourceKind>('none');
+  const [coverNotice, setCoverNotice] = useState<CoverNotice | null>(null);
+  const [externalCoverInput, setExternalCoverInput] = useState('');
+  const [coverPreviewError, setCoverPreviewError] = useState(false);
+  const [isProcessingCover, setIsProcessingCover] = useState(false);
+  const newCoverFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isImporting, setIsImporting] = useState(false);
+  const [isRetryingCover, setIsRetryingCover] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState('');
+
+  // Existing event cover editor state
+  const [editingCoverEventId, setEditingCoverEventId] = useState<string | null>(null);
+  const [editCoverValue, setEditCoverValue] = useState('');
+  const [editCoverUrlInput, setEditCoverUrlInput] = useState('');
+  const [editCoverNotice, setEditCoverNotice] = useState<CoverNotice | null>(null);
+  const [editCoverPreviewError, setEditCoverPreviewError] = useState(false);
+  const [isProcessingEditCover, setIsProcessingEditCover] = useState(false);
+  const [isRetryingEditCover, setIsRetryingEditCover] = useState(false);
+  const [isSavingEditCover, setIsSavingEditCover] = useState(false);
+  const editCoverFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [brokenListThumbIds, setBrokenListThumbIds] = useState<Record<string, boolean>>({});
 
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [adminActionMsg, setAdminActionMsg] = useState('');
@@ -109,6 +150,7 @@ export function AdminPage({
   const [isAddingAdmin, setIsAddingAdmin] = useState(false);
 
   const hasLink = eventLink.trim().length > 0;
+  const hasManualCover = coverSource === 'upload' || coverSource === 'url';
 
   const handleGoogleSignIn = async () => {
     setAuthError('');
@@ -281,16 +323,28 @@ export function AdminPage({
       });
 
       if (response.ok) {
-        return (await response.json()) as ImportedEventData;
+        const data = (await response.json()) as ImportedEventData;
+        if (data.coverImage && data.coverImage.startsWith('data:image/')) {
+          try {
+            data.coverImage = await compressDataUrlIfNeeded(data.coverImage);
+            data.coverStatus = 'retrieved';
+          } catch {
+            data.coverImage = '';
+            data.coverStatus = 'unavailable';
+            data.coverMessage =
+              'Retrieved cover image was too large to store automatically. Upload a JPG or PNG from your computer instead.';
+          }
+        }
+        return data;
       }
 
       if (response.status === 404 || response.status === 405) {
         staticHostFallback = true;
-      }
-
-      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (payload?.error) {
-        throw new Error(payload.error);
+      } else {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        if (payload?.error) {
+          throw new Error(payload.error);
+        }
       }
     } catch (err) {
       if (
@@ -305,10 +359,14 @@ export function AdminPage({
     }
 
     const fallback = deriveFallbackEventFromUrl(normalized);
-    fallback.coverImage = DEFAULT_EVENT_COVER;
+    fallback.coverImage = '';
+    fallback.coverStatus = staticHostFallback ? 'static_host_unsupported' : 'unavailable';
+    fallback.coverMessage = staticHostFallback
+      ? 'Automatic Facebook cover retrieval is unavailable on static GitHub Pages hosting (no server proxy). Upload the cover image from your computer or paste a direct image URL below.'
+      : 'Could not retrieve the cover image from that link automatically. Upload the cover image from your computer or paste a direct image URL below.';
     if (staticHostFallback) {
       fallback.sourceNote =
-        'Basic link details filled (full live link scraping requires a Node server). Review date, time, and venue below.';
+        'Basic link details filled (live scraping and automatic Facebook cover retrieval are unavailable on static hosting). Review details and upload a cover image below.';
     }
     return fallback;
   }
@@ -324,7 +382,35 @@ export function AdminPage({
     setAddress(imported.address);
     setSubtitle(imported.subtitle);
     setDescription(imported.description);
-    setCoverImage(imported.coverImage);
+
+    // Manual cover selections always take priority over automatic link retrieval
+    if (hasManualCover) {
+      setCoverNotice({
+        tone: 'neutral',
+        text: 'Kept your manually selected cover image instead of overwriting it from the link.',
+      });
+      return;
+    }
+
+    setCoverPreviewError(false);
+    setExternalCoverInput('');
+    if (imported.coverImage) {
+      setCoverImage(imported.coverImage);
+      setCoverSource('auto');
+      setCoverNotice({
+        tone: 'success',
+        text: imported.coverMessage || 'Cover artwork retrieved automatically from event link.',
+      });
+    } else {
+      setCoverImage('');
+      setCoverSource('none');
+      setCoverNotice({
+        tone: 'warning',
+        text:
+          imported.coverMessage ||
+          'Facebook cover artwork could not be retrieved. Upload the artwork or paste a direct image URL below.',
+      });
+    }
   };
 
   const resetForm = () => {
@@ -340,6 +426,13 @@ export function AdminPage({
     setSubtitle('');
     setDescription('');
     setCoverImage('');
+    setCoverSource('none');
+    setCoverNotice(null);
+    setExternalCoverInput('');
+    setCoverPreviewError(false);
+    if (newCoverFileInputRef.current) {
+      newCoverFileInputRef.current.value = '';
+    }
   };
 
   const handleImportClick = async (rawOverride?: string) => {
@@ -363,6 +456,102 @@ export function AdminPage({
     }
   };
 
+  const handleRetryNewCover = async () => {
+    const targetUrl = eventLink.trim();
+    if (!targetUrl) return;
+
+    setError('');
+    setIsRetryingCover(true);
+    try {
+      const imported = await fetchEventDetails(targetUrl);
+      if (imported.coverImage) {
+        setCoverImage(imported.coverImage);
+        setCoverSource('auto');
+        setExternalCoverInput('');
+        setCoverPreviewError(false);
+        setCoverNotice({
+          tone: 'success',
+          text: imported.coverMessage || 'Cover image retrieved from event link.',
+        });
+      } else {
+        setCoverNotice({
+          tone: 'warning',
+          text:
+            imported.coverMessage ||
+            'Automatic Facebook cover retrieval could not load an image for this URL. Upload the artwork from your computer or paste a direct image URL.',
+        });
+      }
+    } catch (err) {
+      setCoverNotice({
+        tone: 'warning',
+        text: err instanceof Error ? err.message : 'Could not retry cover retrieval.',
+      });
+    } finally {
+      setIsRetryingCover(false);
+    }
+  };
+
+  const handleNewCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setError('');
+    setIsProcessingCover(true);
+    try {
+      const compressedDataUrl = await processCoverImageFile(file);
+      setCoverImage(compressedDataUrl);
+      setCoverSource('upload');
+      setExternalCoverInput('');
+      setCoverPreviewError(false);
+      setCoverNotice({
+        tone: 'success',
+        text: `Uploaded "${file.name}". Manual upload will not be overwritten by link import.`,
+      });
+    } catch (err) {
+      setCoverNotice({
+        tone: 'warning',
+        text: err instanceof Error ? err.message : 'Could not process the uploaded image.',
+      });
+    } finally {
+      setIsProcessingCover(false);
+      if (newCoverFileInputRef.current) {
+        newCoverFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleApplyNewExternalCoverUrl = () => {
+    const check = validateExternalCoverUrl(externalCoverInput);
+    if (!check.valid || !check.url) {
+      setCoverNotice({
+        tone: 'warning',
+        text: check.error || 'Please enter a valid direct image URL.',
+      });
+      return;
+    }
+    setCoverImage(check.url);
+    setCoverSource('url');
+    setCoverPreviewError(false);
+    setCoverNotice({
+      tone: 'success',
+      text: 'External image URL applied. Check the preview above before publishing.',
+    });
+  };
+
+  const handleRemoveNewCover = () => {
+    setCoverImage('');
+    setCoverSource('none');
+    setExternalCoverInput('');
+    setCoverPreviewError(false);
+    if (newCoverFileInputRef.current) {
+      newCoverFileInputRef.current.value = '';
+    }
+    setCoverNotice({
+      tone: 'neutral',
+      text: 'Cover image cleared. The neutral Swing Haven placeholder will display unless you upload or paste another image.',
+    });
+  };
+
   const handleLinkPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData.getData('text').trim();
     if (normalizeHttpUrl(pasted)) {
@@ -375,12 +564,22 @@ export function AdminPage({
     setError('');
     setStatusMessage('');
 
+    if (coverImage.trim() && coverPreviewError) {
+      setError(
+        'The current cover image URL failed to load in the preview. Upload an image file, fix the URL, or remove the broken cover before publishing.'
+      );
+      return;
+    }
+
     const trimmedLink = eventLink.trim();
     if (trimmedLink) {
       setIsPublishing(true);
       try {
         const imported = await fetchEventDetails(trimmedLink);
         const fallbackDate = formatPartsFromDate(getNextTuesdayDate());
+        const finalCover = hasManualCover
+          ? coverImage.trim()
+          : coverImage.trim() || imported.coverImage.trim() || '';
 
         await onAddEvent({
           title: title.trim() || imported.title,
@@ -393,12 +592,16 @@ export function AdminPage({
           address: address.trim() || imported.address || 'Anderson, Indiana',
           subtitle: subtitle.trim() || imported.subtitle,
           description: description.trim() || imported.description,
-          coverImage: coverImage.trim() || imported.coverImage || DEFAULT_EVENT_COVER,
+          coverImage: finalCover,
           facebookUrl: imported.facebookUrl,
         });
 
         resetForm();
-        setStatusMessage('Event created from your link and published to the calendar.');
+        setStatusMessage(
+          finalCover
+            ? 'Event created and published to the calendar.'
+            : 'Event published using the neutral Swing Haven placeholder (no cover image was retrieved or uploaded).'
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not create an event from that link.');
       } finally {
@@ -415,6 +618,7 @@ export function AdminPage({
     setIsPublishing(true);
     try {
       const fallbackDate = formatPartsFromDate(getNextTuesdayDate());
+      const finalCover = coverImage.trim();
       await onAddEvent({
         title: title.trim(),
         monthAbbr: monthAbbr.trim() || fallbackDate.monthAbbr,
@@ -426,7 +630,7 @@ export function AdminPage({
         address: address.trim() || 'Anderson, Indiana',
         subtitle: subtitle.trim() || 'Swing Haven — Lesson & Social Dance',
         description: description.trim(),
-        coverImage: coverImage.trim() || DEFAULT_EVENT_COVER,
+        coverImage: finalCover,
         facebookUrl: SITE_INFO.facebookUrl,
       });
 
@@ -436,6 +640,141 @@ export function AdminPage({
       setError(err instanceof Error ? err.message : 'Could not publish the event.');
     } finally {
       setIsPublishing(false);
+    }
+  };
+
+  // Existing Event Cover Editor handlers
+  const openEditCover = (ev: SwingEvent) => {
+    if (editingCoverEventId === ev.id) {
+      setEditingCoverEventId(null);
+      return;
+    }
+    const raw = ev.coverImage?.trim() || '';
+    const misappliedLegacy =
+      raw === '/src/assets/brand/event-cover-coop.jpg' && !isCoopEventIdentity(ev.id, ev.title);
+    const brokenProxy = raw.startsWith('/api/event-cover') || raw.startsWith('api/event-cover');
+    const cleanInitial = misappliedLegacy || brokenProxy ? '' : raw;
+
+    setEditingCoverEventId(ev.id);
+    setEditCoverValue(cleanInitial);
+    setEditCoverUrlInput(cleanInitial.startsWith('http') ? cleanInitial : '');
+    setEditCoverPreviewError(false);
+
+    if (brokenProxy) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: 'This event currently references a legacy server proxy URL (/api/event-cover) that fails on GitHub Pages. Upload the artwork or paste a direct image URL, then save.',
+      });
+    } else if (misappliedLegacy) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: 'This event previously inherited the Coop default cover. Upload its real artwork or save to switch cleanly to the neutral placeholder.',
+      });
+    } else {
+      setEditCoverNotice(null);
+    }
+  };
+
+  const handleEditCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsProcessingEditCover(true);
+    try {
+      const compressed = await processCoverImageFile(file);
+      setEditCoverValue(compressed);
+      setEditCoverUrlInput('');
+      setEditCoverPreviewError(false);
+      setEditCoverNotice({
+        tone: 'success',
+        text: `Loaded "${file.name}". Click Save cover to apply it to this event.`,
+      });
+    } catch (err) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: err instanceof Error ? err.message : 'Could not process the selected image.',
+      });
+    } finally {
+      setIsProcessingEditCover(false);
+      if (editCoverFileInputRef.current) {
+        editCoverFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleApplyEditExternalCoverUrl = () => {
+    const check = validateExternalCoverUrl(editCoverUrlInput);
+    if (!check.valid || !check.url) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: check.error || 'Please enter a valid direct image URL.',
+      });
+      return;
+    }
+    setEditCoverValue(check.url);
+    setEditCoverPreviewError(false);
+    setEditCoverNotice({
+      tone: 'success',
+      text: 'External URL applied in preview. Click Save cover to publish the change.',
+    });
+  };
+
+  const handleRetryExistingEventCover = async (ev: SwingEvent) => {
+    if (!ev.facebookUrl) return;
+    setIsRetryingEditCover(true);
+    try {
+      const imported = await fetchEventDetails(ev.facebookUrl);
+      if (imported.coverImage) {
+        setEditCoverValue(imported.coverImage);
+        setEditCoverUrlInput('');
+        setEditCoverPreviewError(false);
+        setEditCoverNotice({
+          tone: 'success',
+          text: imported.coverMessage || 'Cover image retrieved. Click Save cover to persist.',
+        });
+      } else {
+        setEditCoverNotice({
+          tone: 'warning',
+          text:
+            imported.coverMessage ||
+            'Could not retrieve the Facebook cover image automatically. Upload the image from your computer or paste a direct image URL.',
+        });
+      }
+    } catch (err) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: err instanceof Error ? err.message : 'Could not retry cover retrieval.',
+      });
+    } finally {
+      setIsRetryingEditCover(false);
+    }
+  };
+
+  const handleSaveEditCover = async (eventId: string) => {
+    if (editCoverValue.trim() && editCoverPreviewError) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: 'The preview image could not load. Upload a valid file, fix the URL, or remove the cover before saving.',
+      });
+      return;
+    }
+    setIsSavingEditCover(true);
+    try {
+      await onUpdateEventCover(eventId, editCoverValue.trim());
+      setBrokenListThumbIds((prev) => {
+        const next = { ...prev };
+        delete next[eventId];
+        return next;
+      });
+      setEditingCoverEventId(null);
+      setEditCoverNotice(null);
+    } catch (err) {
+      setEditCoverNotice({
+        tone: 'warning',
+        text: err instanceof Error ? err.message : 'Could not update cover image.',
+      });
+    } finally {
+      setIsSavingEditCover(false);
     }
   };
 
@@ -667,6 +1006,143 @@ export function AdminPage({
               />
             </div>
 
+            {/* Cover Image Management */}
+            <div className="border border-[#D4AF37]/45 bg-[#0B0A08]/85 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#F3DE9D]">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+                  Event cover image
+                </span>
+                <span className="text-[11px] uppercase tracking-[0.12em] text-[#C8BCA2]">
+                  {coverSource === 'upload'
+                    ? 'Manual upload'
+                    : coverSource === 'url'
+                      ? 'External URL'
+                      : coverSource === 'auto'
+                        ? 'Auto-retrieved'
+                        : 'Placeholder'}
+                </span>
+              </div>
+
+              {/* Live Cover Preview */}
+              <div className="relative h-36 sm:h-40 bg-[#0B0A08] border border-[#D4AF37]/35 overflow-hidden">
+                {coverImage.trim() && !coverPreviewError ? (
+                  <img
+                    src={coverImage}
+                    alt="Event cover preview"
+                    onLoad={() => setCoverPreviewError(false)}
+                    onError={() => setCoverPreviewError(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <EventCoverPlaceholder />
+                )}
+              </div>
+
+              {coverPreviewError && coverImage.trim() && (
+                <p className="flex items-start gap-2 text-xs text-[#F5A8A3]" role="alert">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Preview failed to load this image URL. Upload the artwork from your computer or enter a different image link.
+                  </span>
+                </p>
+              )}
+
+              {coverNotice && (
+                <p
+                  className={`flex items-start gap-2 text-xs leading-relaxed ${
+                    coverNotice.tone === 'success'
+                      ? 'text-[#A8E6C3]'
+                      : coverNotice.tone === 'warning'
+                        ? 'text-[#F5D08A]'
+                        : 'text-[#C8BCA2]'
+                  }`}
+                  role="status"
+                >
+                  {coverNotice.tone === 'warning' && (
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  )}
+                  <span>{coverNotice.text}</span>
+                </p>
+              )}
+
+              {/* Upload, Retry, and Remove controls */}
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={newCoverFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleNewCoverFileChange}
+                  className="sr-only"
+                  id="new-event-cover-upload"
+                />
+                <label
+                  htmlFor="new-event-cover-upload"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] bg-[#1A1610] text-[#F3DE9D] border border-[#D4AF37]/60 hover:border-[#F5E1A4] transition-colors cursor-pointer"
+                >
+                  {isProcessingCover ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+                  )}
+                  {isProcessingCover ? 'Processing...' : 'Upload image'}
+                </label>
+
+                {hasLink && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRetryNewCover()}
+                    disabled={isRetryingCover || isImporting || isPublishing}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] bg-[#15120D] text-[#C8BCA2] border border-[#D4AF37]/40 hover:text-[#F5EEDB] hover:border-[#D4AF37] disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {isRetryingCover ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+                    )}
+                    Retry Facebook cover
+                  </button>
+                )}
+
+                {coverImage.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveNewCover}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] bg-[#15120D] text-[#F5A8A3] border border-[#F5A8A3]/35 hover:border-[#F5A8A3] transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    Remove cover
+                  </button>
+                )}
+              </div>
+
+              {/* External image URL input */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={externalCoverInput}
+                  onChange={(e) => setExternalCoverInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyNewExternalCoverUrl();
+                    }
+                  }}
+                  placeholder="Or paste direct image URL (https://...)"
+                  aria-label="External cover image URL"
+                  className="flex-1 px-3 py-1.5 text-xs bg-[#15120D] border border-[#D4AF37]/35 text-[#F5EEDB] placeholder:text-[#7D7461]"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyNewExternalCoverUrl}
+                  disabled={!externalCoverInput.trim()}
+                  className="px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] bg-[#1A1610] text-[#F3DE9D] border border-[#D4AF37]/50 hover:border-[#F5E1A4] disabled:opacity-45 transition-colors cursor-pointer"
+                >
+                  Use URL
+                </button>
+              </div>
+            </div>
+
             {statusMessage && (
               <p className="flex items-center gap-2 text-xs font-medium text-[#A8E6C3]" role="status">
                 <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -682,7 +1158,7 @@ export function AdminPage({
 
             <button
               type="submit"
-              disabled={isPublishing}
+              disabled={isPublishing || isProcessingCover}
               className="inline-flex items-center gap-2 px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all cursor-pointer disabled:opacity-60"
             >
               {isPublishing ? (
@@ -690,7 +1166,7 @@ export function AdminPage({
               ) : (
                 <Plus className="w-4 h-4" aria-hidden="true" />
               )}
-              {isPublishing ? 'Creating event from link...' : 'Publish event'}
+              {isPublishing ? 'Publishing event...' : 'Publish event'}
             </button>
           </form>
 
@@ -701,28 +1177,224 @@ export function AdminPage({
                   Calendar events ({events.length})
                 </h2>
                 <p className="text-xs text-[#C8BCA2] mt-1">
-                  Events are automatically removed once they finish.
+                  Events are automatically removed once they finish. You can update or replace cover artwork for any listed event without deleting it.
                 </p>
               </div>
               <div className="divide-y divide-[#D4AF37]/25">
-                {events.map((ev) => (
-                  <div key={ev.id} className="py-3 flex items-center justify-between gap-4">
-                    <div>
-                      <p className="font-semibold text-sm text-[#F5EEDB]">{ev.title}</p>
-                      <p className="text-xs text-[#C8BCA2]">
-                        {ev.fullDate} · {ev.venue}
-                      </p>
+                {events.map((ev) => {
+                  const rawThumb = ev.coverImage?.trim() || '';
+                  const misappliedCoop =
+                    rawThumb === '/src/assets/brand/event-cover-coop.jpg' &&
+                    !isCoopEventIdentity(ev.id, ev.title);
+                  const brokenProxy =
+                    rawThumb.startsWith('/api/event-cover') || rawThumb.startsWith('api/event-cover');
+                  const showThumbPlaceholder =
+                    !rawThumb || misappliedCoop || brokenProxy || Boolean(brokenListThumbIds[ev.id]);
+                  const needsAttention = isLegacyOrBrokenCover(rawThumb, ev.id, ev.title) || Boolean(brokenListThumbIds[ev.id]);
+                  const isEditingThis = editingCoverEventId === ev.id;
+
+                  return (
+                    <div key={ev.id} className="py-3.5 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-20 h-14 bg-[#0B0A08] border border-[#D4AF37]/40 overflow-hidden shrink-0">
+                            {showThumbPlaceholder ? (
+                              <EventCoverPlaceholder compact />
+                            ) : (
+                              <img
+                                src={rawThumb}
+                                alt={ev.title}
+                                onError={() =>
+                                  setBrokenListThumbIds((prev) => ({ ...prev, [ev.id]: true }))
+                                }
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-sm text-[#F5EEDB] truncate">{ev.title}</p>
+                            <p className="text-xs text-[#C8BCA2]">
+                              {ev.fullDate} · {ev.venue}
+                            </p>
+                            {needsAttention && (
+                              <p className="text-[11px] text-[#F5D08A] mt-0.5">
+                                {brokenProxy || misappliedCoop
+                                  ? 'Legacy cover needs upload — showing neutral placeholder'
+                                  : 'No custom cover — showing Swing Haven placeholder'}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditCover(ev)}
+                            className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.11em] bg-[#0B0A08] text-[#F3DE9D] border border-[#D4AF37]/50 hover:border-[#F5E1A4] transition-colors cursor-pointer"
+                          >
+                            {isEditingThis ? 'Close' : 'Edit cover'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteEvent(ev.id)}
+                            aria-label={`Remove ${ev.title}`}
+                            className="p-2 text-[#C8BCA2] hover:text-[#F5A8A3] transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isEditingThis && (
+                        <div className="border border-[#D4AF37]/45 bg-[#0B0A08]/90 p-4 space-y-3">
+                          <div className="relative h-32 bg-[#0B0A08] border border-[#D4AF37]/30 overflow-hidden">
+                            {editCoverValue.trim() && !editCoverPreviewError ? (
+                              <img
+                                src={editCoverValue}
+                                alt={`Cover preview for ${ev.title}`}
+                                onLoad={() => setEditCoverPreviewError(false)}
+                                onError={() => setEditCoverPreviewError(true)}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <EventCoverPlaceholder />
+                            )}
+                          </div>
+
+                          {editCoverPreviewError && editCoverValue.trim() && (
+                            <p className="flex items-start gap-2 text-xs text-[#F5A8A3]" role="alert">
+                              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                              <span>
+                                That image URL failed to load in preview. Upload a file or fix the URL.
+                              </span>
+                            </p>
+                          )}
+
+                          {editCoverNotice && (
+                            <p
+                              className={`flex items-start gap-2 text-xs leading-relaxed ${
+                                editCoverNotice.tone === 'success'
+                                  ? 'text-[#A8E6C3]'
+                                  : editCoverNotice.tone === 'warning'
+                                    ? 'text-[#F5D08A]'
+                                    : 'text-[#C8BCA2]'
+                              }`}
+                              role="status"
+                            >
+                              {editCoverNotice.tone === 'warning' && (
+                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                              )}
+                              <span>{editCoverNotice.text}</span>
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              ref={editCoverFileInputRef}
+                              type="file"
+                              accept="image/*"
+                              onChange={handleEditCoverFileChange}
+                              className="sr-only"
+                              id={`edit-cover-upload-${ev.id}`}
+                            />
+                            <label
+                              htmlFor={`edit-cover-upload-${ev.id}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.11em] bg-[#1A1610] text-[#F3DE9D] border border-[#D4AF37]/60 hover:border-[#F5E1A4] transition-colors cursor-pointer"
+                            >
+                              {isProcessingEditCover ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+                              )}
+                              {isProcessingEditCover ? 'Processing...' : 'Upload image'}
+                            </label>
+
+                            {ev.facebookUrl && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRetryExistingEventCover(ev)}
+                                disabled={isRetryingEditCover || isSavingEditCover}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.11em] bg-[#15120D] text-[#C8BCA2] border border-[#D4AF37]/40 hover:text-[#F5EEDB] hover:border-[#D4AF37] disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                {isRetryingEditCover ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <RefreshCw className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+                                )}
+                                Retry Facebook cover
+                              </button>
+                            )}
+
+                            {editCoverValue.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditCoverValue('');
+                                  setEditCoverUrlInput('');
+                                  setEditCoverPreviewError(false);
+                                  setEditCoverNotice({
+                                    tone: 'neutral',
+                                    text: 'Cover removed in preview. Click Save cover to display the neutral Swing Haven placeholder.',
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.11em] bg-[#15120D] text-[#F5A8A3] border border-[#F5A8A3]/35 hover:border-[#F5A8A3] transition-colors cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                Remove cover
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="url"
+                              value={editCoverUrlInput}
+                              onChange={(e) => setEditCoverUrlInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleApplyEditExternalCoverUrl();
+                                }
+                              }}
+                              placeholder="Or paste direct image URL (https://...)"
+                              aria-label={`External cover URL for ${ev.title}`}
+                              className="flex-1 px-3 py-1.5 text-xs bg-[#15120D] border border-[#D4AF37]/35 text-[#F5EEDB] placeholder:text-[#7D7461]"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleApplyEditExternalCoverUrl}
+                              disabled={!editCoverUrlInput.trim()}
+                              className="px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.11em] bg-[#1A1610] text-[#F3DE9D] border border-[#D4AF37]/50 hover:border-[#F5E1A4] disabled:opacity-45 transition-colors cursor-pointer"
+                            >
+                              Use URL
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingCoverEventId(null)}
+                              className="px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] bg-[#15120D] text-[#C8BCA2] border border-[#D4AF37]/30 hover:text-[#F5EEDB] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveEditCover(ev.id)}
+                              disabled={isSavingEditCover || isProcessingEditCover}
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] deco-gold-gradient border border-[#F5E1A4]/60 cursor-pointer disabled:opacity-55"
+                            >
+                              {isSavingEditCover && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              )}
+                              {isSavingEditCover ? 'Saving...' : 'Save cover'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteEvent(ev.id)}
-                      aria-label={`Remove ${ev.title}`}
-                      className="p-2 text-[#C8BCA2] hover:text-[#F5A8A3] transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

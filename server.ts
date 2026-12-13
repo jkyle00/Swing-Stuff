@@ -183,6 +183,32 @@ function extractTitleTag(html: string): string {
   return match?.[1] ? decodeHtmlEntities(match[1]) : '';
 }
 
+function extractCanonicalLink(html: string): string {
+  const m1 = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i);
+  if (m1?.[1]) return decodeHtmlEntities(m1[1]);
+  const m2 = html.match(/<link[^>]+href=["']([^"']*)["'][^>]+rel=["']canonical["']/i);
+  return m2?.[1] ? decodeHtmlEntities(m2[1]) : '';
+}
+
+function extractEventIdFromUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  const pathMatch = rawUrl.match(/\/events\/(?:[^/?#]+\/[^/?#]+\/)?(\d{6,30})/);
+  if (pathMatch?.[1]) return pathMatch[1];
+  const queryMatch = rawUrl.match(/[?&]event_id=(\d{6,30})/);
+  return queryMatch?.[1] ?? null;
+}
+
+function isGenericFacebookAssetUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return true;
+  const lower = rawUrl.toLowerCase();
+  return (
+    lower.includes('/rsrc.php') ||
+    lower.includes('fb_icon') ||
+    lower.includes('facebook.com/images/') ||
+    lower.includes('/assets/brand/event-cover-coop')
+  );
+}
+
 interface JsonLdNode {
   '@type'?: string | string[];
   '@graph'?: JsonLdNode[];
@@ -239,14 +265,6 @@ function extractJsonLdEvent(html: string): JsonLdNode | null {
   return null;
 }
 
-function formatTimeFromDate(d: Date): string {
-  const hours = d.getHours();
-  const minutes = d.getMinutes();
-  const suffix = hours >= 12 ? 'PM' : 'AM';
-  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
-  return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
-}
-
 interface FacebookRelayEventData {
   name?: string;
   dayTimeSentence?: string;
@@ -255,6 +273,8 @@ interface FacebookRelayEventData {
   address?: string;
   description?: string;
   coverMediaId?: string;
+  coverDirectUrl?: string;
+  lockedFromTarget?: boolean;
 }
 
 function normalizeUnicodeSpaces(input: string): string {
@@ -323,6 +343,42 @@ function extractFacebookMediaId(urlOrUri: string | undefined): string | undefine
   return match?.[1];
 }
 
+function extractCoverFromPhotoNode(photo: Record<string, unknown>): {
+  coverMediaId?: string;
+  coverDirectUrl?: string;
+} {
+  let coverMediaId: string | undefined;
+  let coverDirectUrl: string | undefined;
+
+  if (typeof photo.id === 'string' && /^\d{6,30}$/.test(photo.id)) {
+    coverMediaId = photo.id;
+  }
+
+  const imageKeys = ['full_image', 'large_image', 'image', 'viewer_image', 'small_image'] as const;
+  for (const key of imageKeys) {
+    const imgObj = photo[key] as Record<string, unknown> | undefined;
+    const uri = typeof imgObj?.uri === 'string' ? imgObj.uri : '';
+    if (!uri) continue;
+    if (!coverMediaId) {
+      coverMediaId = extractFacebookMediaId(uri);
+    }
+    if (
+      !coverDirectUrl &&
+      /^https?:\/\//i.test(uri) &&
+      !isGenericFacebookAssetUrl(uri) &&
+      !uri.includes('lookaside.fbsbx.com/lookaside/crawler')
+    ) {
+      coverDirectUrl = uri;
+    }
+  }
+
+  if (typeof photo.url === 'string' && !coverMediaId) {
+    coverMediaId = extractFacebookMediaId(photo.url);
+  }
+
+  return { coverMediaId, coverDirectUrl };
+}
+
 function walkFacebookJson(node: unknown, targetEventId: string | null, out: FacebookRelayEventData): void {
   if (!node || typeof node !== 'object') return;
   if (Array.isArray(node)) {
@@ -331,16 +387,44 @@ function walkFacebookJson(node: unknown, targetEventId: string | null, out: Face
   }
 
   const obj = node as Record<string, unknown>;
-  const nodeUrl = typeof obj.url === 'string' ? obj.url : '';
-  const matchesTargetId = Boolean(targetEventId && nodeUrl.includes(targetEventId));
+  const nodeUrl =
+    (typeof obj.url === 'string' && obj.url) ||
+    (typeof obj.event_url === 'string' && obj.event_url) ||
+    (typeof obj.permalink === 'string' && obj.permalink) ||
+    '';
+  const urlEventId = extractEventIdFromUrl(nodeUrl);
+  const directId =
+    typeof obj.id === 'string' &&
+    /^\d{6,30}$/.test(obj.id) &&
+    (obj.__typename === 'Event' ||
+      typeof obj.day_time_sentence === 'string' ||
+      typeof obj.start_timestamp === 'number' ||
+      typeof obj.event_place === 'object' ||
+      typeof obj.cover_media_renderer === 'object')
+      ? obj.id
+      : null;
+  const nodeEventId = urlEventId || directId;
 
-  // Primary event core block (has day_time_sentence or matches primary event URL with cover/start)
+  // Never cross-contaminate fields or covers from recommended / unrelated events
+  if (targetEventId && nodeEventId && nodeEventId !== targetEventId) {
+    return;
+  }
+
+  const isTargetMatch = Boolean(
+    targetEventId && (nodeEventId === targetEventId || nodeUrl.includes(targetEventId))
+  );
+
+  // Primary event core block
   if (typeof obj.day_time_sentence === 'string' && obj.day_time_sentence.trim()) {
-    out.dayTimeSentence = obj.day_time_sentence;
-    if (typeof obj.name === 'string' && obj.name.trim()) {
+    const canWrite = isTargetMatch || (!out.lockedFromTarget && !out.dayTimeSentence);
+    if (canWrite) {
+      out.dayTimeSentence = obj.day_time_sentence;
+      if (isTargetMatch) out.lockedFromTarget = true;
+    }
+    if (typeof obj.name === 'string' && obj.name.trim() && (isTargetMatch || !out.name)) {
       out.name = obj.name.trim();
     }
-    if (typeof obj.start_timestamp === 'number') {
+    if (typeof obj.start_timestamp === 'number' && (isTargetMatch || !out.startTimestamp)) {
       out.startTimestamp = obj.start_timestamp;
     }
     const place = obj.event_place as Record<string, unknown> | undefined;
@@ -349,30 +433,48 @@ function walkFacebookJson(node: unknown, targetEventId: string | null, out: Face
         (typeof place.name === 'string' && place.name.trim()) ||
         (typeof place.contextual_name === 'string' && place.contextual_name.trim()) ||
         '';
-      if (placeName) out.venue = placeName;
+      if (placeName && (isTargetMatch || !out.venue)) out.venue = placeName;
     }
     const coverRenderer = obj.cover_media_renderer as Record<string, unknown> | undefined;
     const coverPhoto = coverRenderer?.cover_photo as Record<string, unknown> | undefined;
     const photo = coverPhoto?.photo as Record<string, unknown> | undefined;
     if (photo && typeof photo === 'object') {
-      if (typeof photo.id === 'string' && /^\d{6,30}$/.test(photo.id)) {
-        out.coverMediaId = photo.id;
-      } else {
-        const smallImg = photo.small_image as Record<string, unknown> | undefined;
-        if (typeof smallImg?.uri === 'string') {
-          out.coverMediaId = extractFacebookMediaId(smallImg.uri) || out.coverMediaId;
-        }
+      const extracted = extractCoverFromPhotoNode(photo);
+      if (extracted.coverMediaId && (isTargetMatch || !out.coverMediaId)) {
+        out.coverMediaId = extracted.coverMediaId;
+      }
+      if (extracted.coverDirectUrl && (isTargetMatch || !out.coverDirectUrl)) {
+        out.coverDirectUrl = extracted.coverDirectUrl;
       }
     }
   }
 
-  // Primary description / address / place detail block (only appears on the viewed event)
+  // Target event cover_media_renderer directly on matched event node
+  if (isTargetMatch) {
+    out.lockedFromTarget = true;
+    const coverRenderer = obj.cover_media_renderer as Record<string, unknown> | undefined;
+    const coverPhoto = coverRenderer?.cover_photo as Record<string, unknown> | undefined;
+    const photo = coverPhoto?.photo as Record<string, unknown> | undefined;
+    if (photo && typeof photo === 'object') {
+      const extracted = extractCoverFromPhotoNode(photo);
+      if (extracted.coverMediaId) out.coverMediaId = extracted.coverMediaId;
+      if (extracted.coverDirectUrl) out.coverDirectUrl = extracted.coverDirectUrl;
+    }
+  }
+
+  // Primary description / address / place detail block (appears on the viewed event)
   const descObj = obj.event_description as Record<string, unknown> | undefined;
-  if (descObj && typeof descObj === 'object' && typeof descObj.text === 'string' && descObj.text.trim()) {
+  if (
+    descObj &&
+    typeof descObj === 'object' &&
+    typeof descObj.text === 'string' &&
+    descObj.text.trim() &&
+    (isTargetMatch || !out.description)
+  ) {
     out.description = descObj.text.trim();
   }
 
-  if (typeof obj.one_line_address === 'string' && obj.one_line_address.trim()) {
+  if (typeof obj.one_line_address === 'string' && obj.one_line_address.trim() && (isTargetMatch || !out.address)) {
     out.address = obj.one_line_address.trim();
     const place = obj.event_place as Record<string, unknown> | undefined;
     if (place && typeof place === 'object') {
@@ -380,14 +482,14 @@ function walkFacebookJson(node: unknown, targetEventId: string | null, out: Face
         (typeof place.name === 'string' && place.name.trim()) ||
         (typeof place.contextual_name === 'string' && place.contextual_name.trim()) ||
         '';
-      if (placeName && !out.venue) out.venue = placeName;
+      if (placeName && (isTargetMatch || !out.venue)) out.venue = placeName;
     }
   }
 
-  if (matchesTargetId && typeof obj.name === 'string' && obj.name.trim() && !out.name) {
+  if (isTargetMatch && typeof obj.name === 'string' && obj.name.trim() && !out.name) {
     out.name = obj.name.trim();
   }
-  if (matchesTargetId && typeof obj.start_timestamp === 'number' && !out.startTimestamp) {
+  if (isTargetMatch && typeof obj.start_timestamp === 'number' && !out.startTimestamp) {
     out.startTimestamp = obj.start_timestamp;
   }
 
@@ -398,9 +500,18 @@ function walkFacebookJson(node: unknown, targetEventId: string | null, out: Face
   }
 }
 
-function extractFacebookRelayEvent(html: string, sourceUrl: string): FacebookRelayEventData | null {
-  const idMatch = sourceUrl.match(/\/events\/(?:[^/]+\/[^/]+\/)?(\d{6,30})/);
-  const targetEventId = idMatch?.[1] ?? null;
+function extractFacebookRelayEvent(
+  html: string,
+  sourceUrl: string,
+  extraUrlCandidates: string[] = []
+): FacebookRelayEventData | null {
+  let targetEventId = extractEventIdFromUrl(sourceUrl);
+  if (!targetEventId) {
+    for (const candidate of extraUrlCandidates) {
+      targetEventId = extractEventIdFromUrl(candidate);
+      if (targetEventId) break;
+    }
+  }
 
   const scriptRegex = /<script[^>]+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
   const collected: FacebookRelayEventData = {};
@@ -420,7 +531,9 @@ function extractFacebookRelayEvent(html: string, sourceUrl: string): FacebookRel
     collected.description ||
     collected.venue ||
     collected.address ||
-    collected.startTimestamp
+    collected.startTimestamp ||
+    collected.coverMediaId ||
+    collected.coverDirectUrl
   ) {
     return collected;
   }
@@ -439,14 +552,77 @@ function deriveSubtitleFromDescription(description: string, venue: string): stri
   return 'Swing Haven — Lesson & Social Dance';
 }
 
-function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: string): ImportedEventData {
-  const result: ImportedEventData = { ...base };
+async function fetchImageAsDataUri(imageUrl: string, useFacebookCrawlerUa: boolean): Promise<string | null> {
+  try {
+    const safeImgUrl = await assertSafePublicUrl(imageUrl);
+    const upstream = await fetch(safeImgUrl.toString(), {
+      headers: useFacebookCrawlerUa
+        ? {
+            'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+            Accept: 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8',
+          }
+        : {
+            'User-Agent': 'Mozilla/5.0 (compatible; SwingHavenEventImporter/1.0; +https://swinghavendanceclub.com)',
+            Accept: 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8',
+          },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(7000),
+    });
+
+    if (upstream.url) {
+      await assertSafePublicUrl(upstream.url);
+    }
+
+    const rawContentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!upstream.ok || !rawContentType.startsWith('image/') || rawContentType === 'image/svg+xml') {
+      return null;
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.byteLength === 0 || buf.byteLength > 3_000_000) {
+      return null;
+    }
+
+    const mime = rawContentType === 'image/jpg' ? 'image/jpeg' : rawContentType;
+    return `data:${mime};base64,${buf.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+async function mergeHtmlMetadata(
+  html: string,
+  base: ImportedEventData,
+  sourceUrl: string,
+  isFacebookHost: boolean
+): Promise<ImportedEventData> {
+  const result: ImportedEventData = {
+    ...base,
+    coverImage: '',
+    detailsRetrieved: false,
+    coverStatus: 'unavailable',
+  };
   let foundLiveMeta = false;
   let extractedDate = false;
   let extractedVenue = false;
 
+  const ogUrl = extractMetaTag(html, 'og:url');
+  const canonicalUrl = extractCanonicalLink(html);
+  const targetEventId =
+    extractEventIdFromUrl(sourceUrl) ||
+    extractEventIdFromUrl(ogUrl) ||
+    extractEventIdFromUrl(canonicalUrl);
+
+  const coverCandidateUrls: string[] = [];
+  const queueCoverCandidate = (candidate: string | undefined) => {
+    if (!candidate) return;
+    if (!coverCandidateUrls.includes(candidate)) {
+      coverCandidateUrls.push(candidate);
+    }
+  };
+
   // 1. Facebook embedded Relay JSON (most accurate source for Facebook Events)
-  const fbData = extractFacebookRelayEvent(html, sourceUrl);
+  const fbData = extractFacebookRelayEvent(html, sourceUrl, [ogUrl, canonicalUrl]);
   if (fbData) {
     if (fbData.name) {
       result.title = fbData.name.slice(0, 200);
@@ -496,9 +672,11 @@ function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: str
       result.subtitle = `${result.venue} — Swing Haven Event`.slice(0, 250);
     }
 
+    if (fbData.coverDirectUrl) {
+      queueCoverCandidate(fbData.coverDirectUrl);
+    }
     if (fbData.coverMediaId) {
-      result.coverImage = `/api/event-cover?mediaId=${fbData.coverMediaId}`;
-      foundLiveMeta = true;
+      queueCoverCandidate(`https://lookaside.fbsbx.com/lookaside/crawler/media/?media_id=${fbData.coverMediaId}`);
     }
   }
 
@@ -550,25 +728,29 @@ function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: str
       }
     }
     const img = jsonEvent.image;
-    if (!fbData?.coverMediaId) {
+    if (!fbData?.coverMediaId && !fbData?.coverDirectUrl) {
       if (typeof img === 'string' && img.startsWith('http')) {
-        result.coverImage = img;
+        queueCoverCandidate(img);
       } else if (Array.isArray(img) && typeof img[0] === 'string' && img[0].startsWith('http')) {
-        result.coverImage = img[0];
+        queueCoverCandidate(img[0]);
       } else if (img && typeof img === 'object' && !Array.isArray(img) && typeof img.url === 'string' && img.url.startsWith('http')) {
-        result.coverImage = img.url;
+        queueCoverCandidate(img.url);
       }
     }
   }
 
-  // 3. OpenGraph & Meta Tags Fallback
+  // 3. OpenGraph & Meta Tags Fallback (reject login walls & mismatched event URLs)
   const ogTitle = extractMetaTag(html, 'og:title');
   const htmlTitle = extractTitleTag(html);
   const candidateTitle = ogTitle || htmlTitle;
   const genericWallTitles = ['log in', 'log into facebook', 'facebook', 'just a moment', 'access denied', 'error'];
+  const isWallTitle =
+    Boolean(candidateTitle) &&
+    genericWallTitles.some((g) => candidateTitle.toLowerCase() === g || candidateTitle.toLowerCase().includes('log in'));
+
   if (
     candidateTitle &&
-    !genericWallTitles.some((g) => candidateTitle.toLowerCase().includes(g)) &&
+    !isWallTitle &&
     !fbData?.name &&
     !jsonEvent?.name
   ) {
@@ -577,7 +759,8 @@ function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: str
   }
 
   const ogDesc = extractMetaTag(html, 'og:description') || extractMetaTag(html, 'description');
-  if (ogDesc && !ogDesc.toLowerCase().includes('log in to facebook')) {
+  const isLoginDesc = Boolean(ogDesc) && ogDesc.toLowerCase().includes('log in to facebook');
+  if (ogDesc && !isLoginDesc) {
     if (!fbData?.description && !jsonEvent?.description) {
       result.description = ogDesc.slice(0, 1900);
       foundLiveMeta = true;
@@ -595,11 +778,26 @@ function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: str
     }
   }
 
+  const isLoginWall = Boolean(!fbData && !jsonEvent && (isWallTitle || isLoginDesc));
+  const ogUrlEventId = extractEventIdFromUrl(ogUrl);
+  const ogMatchesOtherEvent = Boolean(targetEventId && ogUrlEventId && ogUrlEventId !== targetEventId);
+
   const ogImage = extractMetaTag(html, 'og:image');
-  if (ogImage && ogImage.startsWith('http') && !fbData?.coverMediaId && !jsonEvent?.image) {
+  if (
+    !isLoginWall &&
+    !ogMatchesOtherEvent &&
+    ogImage &&
+    ogImage.startsWith('http') &&
+    !isGenericFacebookAssetUrl(ogImage)
+  ) {
     const mediaId = extractFacebookMediaId(ogImage);
-    result.coverImage = mediaId ? `/api/event-cover?mediaId=${mediaId}` : ogImage;
-    foundLiveMeta = true;
+    if (!fbData?.coverDirectUrl && !fbData?.coverMediaId) {
+      if (mediaId) {
+        queueCoverCandidate(`https://lookaside.fbsbx.com/lookaside/crawler/media/?media_id=${mediaId}`);
+      } else {
+        queueCoverCandidate(ogImage);
+      }
+    }
   }
 
   const ogStartTime = extractMetaTag(html, 'event:start_time');
@@ -616,8 +814,39 @@ function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: str
     }
   }
 
+  // Fetch & verify cover image bytes directly so the saved cover persists without /api/event-cover
+  let resolvedCoverDataUri: string | null = null;
+  for (const candidate of coverCandidateUrls) {
+    const hostLooksFacebook =
+      isFacebookHost ||
+      candidate.includes('fbcdn.net') ||
+      candidate.includes('fbsbx.com') ||
+      candidate.includes('facebook.com');
+    resolvedCoverDataUri = await fetchImageAsDataUri(candidate, hostLooksFacebook);
+    if (resolvedCoverDataUri) break;
+  }
+
+  if (resolvedCoverDataUri) {
+    result.coverImage = resolvedCoverDataUri;
+    result.coverStatus = 'retrieved';
+    result.coverMessage = 'Cover image retrieved from event link.';
+    foundLiveMeta = true;
+  } else {
+    result.coverImage = '';
+    result.coverStatus = 'unavailable';
+    result.coverMessage = isLoginWall
+      ? 'Facebook returned a login wall and did not expose the event cover image. Upload the cover artwork from your computer or paste a direct image URL below.'
+      : 'Could not retrieve the cover image from that link. Upload the artwork from your computer or paste a direct image URL below.';
+  }
+
+  result.detailsRetrieved = foundLiveMeta;
   if (foundLiveMeta) {
-    result.sourceNote = 'Imported live details from link';
+    result.sourceNote = resolvedCoverDataUri
+      ? 'Imported live event details and cover artwork from link.'
+      : 'Imported event text details, but the cover image could not be retrieved automatically.';
+  } else {
+    result.sourceNote =
+      'Facebook did not expose public metadata for this link. Review the fields and upload the cover image below.';
   }
 
   return result;
@@ -626,37 +855,6 @@ function mergeHtmlMetadata(html: string, base: ImportedEventData, sourceUrl: str
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
-
-  app.get('/api/event-cover', async (req: Request, res: Response) => {
-    const mediaId = typeof req.query.mediaId === 'string' ? req.query.mediaId.trim() : '';
-    if (!/^\d{6,30}$/.test(mediaId)) {
-      res.status(400).send('Invalid mediaId');
-      return;
-    }
-
-    try {
-      const upstream = await fetch(
-        `https://lookaside.fbsbx.com/lookaside/crawler/media/?media_id=${mediaId}`,
-        {
-          headers: {
-            'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
-          },
-          signal: AbortSignal.timeout(6000),
-        }
-      );
-      const contentType = upstream.headers.get('content-type') || '';
-      if (!upstream.ok || !contentType.startsWith('image/')) {
-        res.status(404).send('Cover image unavailable');
-        return;
-      }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.send(buf);
-    } catch {
-      res.status(502).send('Could not load cover image');
-    }
-  });
 
   app.post('/api/import-event', async (req: Request, res: Response) => {
     const isAuthorized = await verifyFirebaseAdminBearerToken(req.headers.authorization);
@@ -701,18 +899,38 @@ async function startServer() {
         signal: AbortSignal.timeout(8000),
       });
 
+      const finalUrl = response.url || safeUrl.toString();
+      if (response.url) {
+        await assertSafePublicUrl(response.url);
+      }
+      const finalHost = new URL(finalUrl).hostname.toLowerCase();
+      const resolvedIsFacebook =
+        isFacebookHost ||
+        finalHost === 'facebook.com' ||
+        finalHost.endsWith('.facebook.com') ||
+        finalHost === 'fb.me' ||
+        finalHost === 'fb.com';
+
       const contentType = response.headers.get('content-type') || '';
       if (response.ok && contentType.includes('text/html')) {
         const html = (await response.text()).slice(0, 2_500_000);
-        const enriched = mergeHtmlMetadata(html, fallback, safeUrl.toString());
+        const enriched = await mergeHtmlMetadata(html, fallback, finalUrl, resolvedIsFacebook);
         res.json(enriched);
         return;
       }
     } catch {
-      // Remote site blocked scraping or timed out; gracefully return URL-derived event details
+      // Remote site blocked scraping or timed out; return honest fallback without spoofing a cover
     }
 
-    res.json(fallback);
+    res.json({
+      ...fallback,
+      coverImage: '',
+      coverStatus: 'unavailable',
+      coverMessage:
+        'Could not reach that link to retrieve its cover image. Upload the artwork from your computer or paste a direct image URL below.',
+      sourceNote:
+        'Could not read live details from that link. Review the fields and upload the cover image below.',
+    });
   });
 
   if (process.env.NODE_ENV !== 'production') {

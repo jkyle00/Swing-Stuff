@@ -13,6 +13,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { Navbar } from './components/Navbar';
@@ -507,6 +508,21 @@ export default function App() {
     }
   };
 
+  const handleUpdateEventCover = async (id: string, coverImage: string) => {
+    if (!user || !isAdmin) {
+      throw new Error('Admin sign-in is required to update event covers.');
+    }
+    const cleanCover = coverImage.trim();
+    if (cleanCover.length > SCHEMA_LIMITS.event.coverImage) {
+      throw new Error('Cover image exceeds maximum storage size. Please choose a smaller image.');
+    }
+    try {
+      await updateDoc(doc(db, 'events', id), { coverImage: cleanCover });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `events/${id}`);
+    }
+  };
+
   const handleDeleteEvent = async (id: string) => {
     if (!user || !isAdmin) {
       throw new Error('Admin sign-in is required to remove events.');
@@ -590,6 +606,7 @@ export default function App() {
             adminRecords={adminRecords}
             onNavigate={navigate}
             onAddEvent={handleAddEvent}
+            onUpdateEventCover={handleUpdateEventCover}
             onDeleteEvent={handleDeleteEvent}
             onAddAdmin={handleAddAdmin}
             onRemoveAdmin={handleRemoveAdmin}

@@ -29,8 +29,6 @@ export interface SwingEvent {
   facebookUrl: string;
 }
 
-export const DEFAULT_EVENT_COVER = coopCoverImg;
-
 export const SITE_INFO = {
   name: 'Swing Haven',
   location: 'Anderson, Indiana',

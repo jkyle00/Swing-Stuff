@@ -47,7 +47,7 @@ export const SCHEMA_LIMITS = {
     address: 300,
     subtitle: 260,
     description: 2000,
-    coverImage: 1000,
+    coverImage: 260000,
     facebookUrl: 1000,
   },
   subscriber: {

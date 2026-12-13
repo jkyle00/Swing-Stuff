@@ -1,31 +1,39 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock, ExternalLink, MapPin } from 'lucide-react';
-import { DEFAULT_EVENT_COVER, SwingEvent } from '../data/siteData';
+import { SwingEvent } from '../data/siteData';
+import { isCoopEventIdentity } from '../utils/coverImageUtils';
+import { EventCoverPlaceholder } from './EventCoverPlaceholder';
 
 export function EventCard({ event }: { event: SwingEvent }) {
   const isFacebook = /facebook\.com|fb\.me/i.test(event.facebookUrl);
   const rawCover = event.coverImage?.trim() || '';
-  const resolvedCover =
-    !rawCover || rawCover === '/src/assets/brand/event-cover-coop.jpg'
-      ? DEFAULT_EVENT_COVER
-      : rawCover;
+  const isMisappliedLegacyCoopDefault =
+    rawCover === '/src/assets/brand/event-cover-coop.jpg' &&
+    !isCoopEventIdentity(event.id, event.title);
+  const resolvedCover = isMisappliedLegacyCoopDefault ? '' : rawCover;
+
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedCover]);
+
+  const showPlaceholder = !resolvedCover || imgFailed;
 
   return (
     <article className="deco-frame bg-[#15120D] overflow-hidden flex flex-col">
       {/* Event Cover Photo */}
       <div className="relative h-40 sm:h-44 bg-[#0B0A08] overflow-hidden border-b border-[#D4AF37]/30 shrink-0">
-        <img
-          src={resolvedCover}
-          alt={event.title}
-          onError={(e) => {
-            const img = e.currentTarget;
-            if (!img.dataset.fallbackApplied) {
-              img.dataset.fallbackApplied = 'true';
-              img.src = DEFAULT_EVENT_COVER;
-            }
-          }}
-          className="w-full h-full object-cover"
-        />
+        {showPlaceholder ? (
+          <EventCoverPlaceholder />
+        ) : (
+          <img
+            src={resolvedCover}
+            alt={event.title}
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-cover"
+          />
+        )}
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-t from-[#0B0A08]/75 via-transparent to-transparent pointer-events-none"

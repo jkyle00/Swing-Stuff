@@ -1,3 +1,9 @@
+export type CoverRetrievalStatus =
+  | 'retrieved'
+  | 'unavailable'
+  | 'static_host_unsupported'
+  | 'not_attempted';
+
 export interface ImportedEventData {
   title: string;
   monthAbbr: string;
@@ -12,6 +18,9 @@ export interface ImportedEventData {
   coverImage: string;
   facebookUrl: string;
   sourceNote?: string;
+  detailsRetrieved?: boolean;
+  coverStatus?: CoverRetrievalStatus;
+  coverMessage?: string;
 }
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -204,9 +213,11 @@ export function deriveFallbackEventFromUrl(rawUrl: string): ImportedEventData {
     address,
     subtitle: `Swing Haven — Lesson & Social Dance`,
     description: `Event details linked from ${normalizedUrl}. Click the event link button for full schedule, updates, and RSVP details.`,
-    coverImage: '/src/assets/brand/event-cover-coop.jpg',
+    coverImage: '',
     facebookUrl: normalizedUrl,
     sourceNote: `Created from link details (${host})`,
+    detailsRetrieved: false,
+    coverStatus: 'not_attempted',
   };
 }
 
