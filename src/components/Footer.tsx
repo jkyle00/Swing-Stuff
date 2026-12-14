@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock, Mail } from 'lucide-react';
 import { RoutePath, SITE_INFO } from '../data/siteData';
+import { trackInteraction } from '../utils/analytics';
 
 interface FooterProps {
   onNavigate: (path: RoutePath) => void;
@@ -45,6 +46,12 @@ export function Footer({ onNavigate }: FooterProps) {
                 href={SITE_INFO.facebookUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() =>
+                  trackInteraction('social_link_click', {
+                    platform: 'facebook',
+                    location: 'footer',
+                  })
+                }
                 className="text-[#F3DE9D] hover:underline underline-offset-4"
               >
                 Facebook
@@ -56,6 +63,12 @@ export function Footer({ onNavigate }: FooterProps) {
                 href={SITE_INFO.instagramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() =>
+                  trackInteraction('social_link_click', {
+                    platform: 'instagram',
+                    location: 'footer',
+                  })
+                }
                 className="text-[#F3DE9D] hover:underline underline-offset-4"
               >
                 Instagram

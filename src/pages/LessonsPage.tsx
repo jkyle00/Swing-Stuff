@@ -2,6 +2,7 @@ import React from 'react';
 import { Mail } from 'lucide-react';
 import { LESSON_TYPES, SITE_INFO } from '../data/siteData';
 import { PageIntro } from '../components/DecoMotif';
+import { trackInteraction } from '../utils/analytics';
 
 export function LessonsPage() {
   return (
@@ -44,6 +45,7 @@ export function LessonsPage() {
             <p className="font-mono text-sm text-[#F3DE9D]">{SITE_INFO.email}</p>
             <a
               href={`mailto:${SITE_INFO.email}?subject=Swing%20dance%20lessons`}
+              onClick={() => trackInteraction('contact_email_click', { inquiry_type: 'lessons' })}
               className="inline-flex items-center justify-center gap-2 px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all whitespace-nowrap shrink-0"
             >
               <Mail className="w-4 h-4" aria-hidden="true" />

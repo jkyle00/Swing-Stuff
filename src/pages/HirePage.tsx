@@ -2,6 +2,7 @@ import React from 'react';
 import { Mail } from 'lucide-react';
 import { HIRE_EVENT_TYPES, HIRE_OFFERINGS, SITE_INFO } from '../data/siteData';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { trackInteraction } from '../utils/analytics';
 
 export function HirePage() {
   return (
@@ -74,6 +75,7 @@ export function HirePage() {
             <p className="font-mono text-sm text-[#F3DE9D]">{SITE_INFO.email}</p>
             <a
               href={`mailto:${SITE_INFO.email}?subject=Hiring%20dancers%20for%20an%20event`}
+              onClick={() => trackInteraction('contact_email_click', { inquiry_type: 'hire_dancers' })}
               className="inline-flex items-center justify-center gap-2 px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all whitespace-nowrap shrink-0"
             >
               <Mail className="w-4 h-4" aria-hidden="true" />

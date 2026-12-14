@@ -43,6 +43,7 @@ import {
 } from './firebase';
 import { getEventStartTimestampMs, isEventFinished } from './utils/eventLinkParser';
 import { applyRouteSeo } from './utils/seoManager';
+import { trackPageView } from './utils/analytics';
 
 const VALID_PATHS: RoutePath[] = [
   '/',
@@ -436,6 +437,10 @@ export default function App() {
   useEffect(() => {
     applyRouteSeo(currentPath, events);
   }, [currentPath, events]);
+
+  useEffect(() => {
+    trackPageView(currentPath, document.title);
+  }, [currentPath]);
 
   const navigate = (path: RoutePath) => {
     if (path !== currentPath) {

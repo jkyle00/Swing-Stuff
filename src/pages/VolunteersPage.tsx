@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check } from 'lucide-react';
 import { VOLUNTEER_ROLES } from '../data/siteData';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { trackInteraction } from '../utils/analytics';
 
 export interface VolunteerSubmission {
   id: string;
@@ -58,6 +59,9 @@ export function VolunteersPage({ onSubmitVolunteer }: VolunteersPageProps) {
         phone: phone.trim().slice(0, 40),
         roles: selectedRoles.slice(0, 6),
         notes: notes.trim().slice(0, 1500),
+      });
+      trackInteraction('volunteer_signup', {
+        role_count: Math.min(selectedRoles.length, 6),
       });
       setSubmitted(true);
     } catch {

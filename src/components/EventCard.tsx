@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Clock, ExternalLink, MapPin } from 'lucide-react';
 import { SwingEvent } from '../data/siteData';
 import { isCoopEventIdentity } from '../utils/coverImageUtils';
+import { trackInteraction } from '../utils/analytics';
 import { EventCoverPlaceholder } from './EventCoverPlaceholder';
 
 export function EventCard({ event }: { event: SwingEvent }) {
@@ -92,6 +93,12 @@ export function EventCard({ event }: { event: SwingEvent }) {
             href={event.facebookUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() =>
+              trackInteraction('view_facebook_event', {
+                event_title: event.title.slice(0, 100),
+                event_venue: event.venue.slice(0, 100),
+              })
+            }
             className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all"
           >
             {isFacebook ? 'View on Facebook' : 'View event link'}

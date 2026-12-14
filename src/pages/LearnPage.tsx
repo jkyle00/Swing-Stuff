@@ -8,6 +8,7 @@ import {
   SWING_STYLES,
 } from '../data/siteData';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { trackInteraction } from '../utils/analytics';
 
 interface LearnPageProps {
   onNavigate: (path: RoutePath) => void;
@@ -117,7 +118,12 @@ export function LearnPage({ onNavigate }: LearnPageProps) {
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    onClick={() => setOpenFaq(isOpen ? null : idx)}
+                    onClick={() => {
+                      if (!isOpen) {
+                        trackInteraction('faq_expand', { question: item.q.slice(0, 100) });
+                      }
+                      setOpenFaq(isOpen ? null : idx);
+                    }}
                     className="w-full px-6 py-4 flex items-center justify-between gap-4 text-left font-medium text-[#F5EEDB] hover:bg-[#1D1912] transition-colors cursor-pointer"
                   >
                     <span className="font-display text-lg font-semibold">{item.q}</span>

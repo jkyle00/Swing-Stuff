@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Loader2, Mail, MapPin } from 'lucide-react';
 import { SITE_INFO } from '../data/siteData';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { trackInteraction } from '../utils/analytics';
 
 export interface ContactSubmission {
   id: string;
@@ -95,7 +96,9 @@ export function ContactPage({ onSubmitContact }: ContactPageProps) {
       delivered = false;
     }
 
-    setDeliveryMode(delivered ? 'relay' : 'mailto');
+    const mode = delivered ? 'relay' : 'mailto';
+    trackInteraction('contact_submit', { delivery_mode: mode });
+    setDeliveryMode(mode);
     setIsSending(false);
     setSent(true);
   };
@@ -254,6 +257,7 @@ export function ContactPage({ onSubmitContact }: ContactPageProps) {
               </p>
               <a
                 href={`mailto:${SITE_INFO.email}`}
+                onClick={() => trackInteraction('contact_email_click', { inquiry_type: 'general_contact' })}
                 className="inline-block font-mono text-sm text-[#F3DE9D] underline underline-offset-4 decoration-[#D4AF37]/60 hover:text-[#FAF0CA] break-all"
               >
                 {SITE_INFO.email}
@@ -285,6 +289,12 @@ export function ContactPage({ onSubmitContact }: ContactPageProps) {
                   href={SITE_INFO.facebookUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() =>
+                    trackInteraction('social_link_click', {
+                      platform: 'facebook',
+                      location: 'contact_page',
+                    })
+                  }
                   className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] bg-[#0B0A08] text-[#F3DE9D] border border-[#D4AF37]/60 hover:border-[#F5E1A4] transition-colors"
                 >
                   Facebook
@@ -293,6 +303,12 @@ export function ContactPage({ onSubmitContact }: ContactPageProps) {
                   href={SITE_INFO.instagramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() =>
+                    trackInteraction('social_link_click', {
+                      platform: 'instagram',
+                      location: 'contact_page',
+                    })
+                  }
                   className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all"
                 >
                   Instagram

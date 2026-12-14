@@ -3,6 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      if (
+        window.location.protocol === 'http:' &&
+        (window.location.hostname === 'swinghavendanceclub.com' ||
+          window.location.hostname === 'www.swinghavendanceclub.com')
+      ) {
+        window.location.replace(
+          'https://' +
+            window.location.host +
+            window.location.pathname +
+            window.location.search +
+            window.location.hash
+        );
+      }
+    </script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-9Z7TGX4906"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag('js', new Date());
+      gtag('config', 'G-9Z7TGX4906', { send_page_view: false });
+    </script>
     <title>Swing Haven — Swing Dancing in Anderson &amp; Indiana</title>
     <meta
       name="description"

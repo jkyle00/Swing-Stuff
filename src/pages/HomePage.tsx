@@ -14,6 +14,7 @@ import {
   DecoDivider,
 } from '../components/DecoMotif';
 import { EventCard } from '../components/EventCard';
+import { trackInteraction } from '../utils/analytics';
 
 interface HomePageProps {
   events: SwingEvent[];
@@ -289,6 +290,12 @@ export function HomePage({ events, onNavigate }: HomePageProps) {
               href={SITE_INFO.facebookUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackInteraction('social_link_click', {
+                  platform: 'facebook',
+                  location: 'homepage',
+                })
+              }
               className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] bg-[#0B0A08] text-[#F3DE9D] border border-[#D4AF37]/60 hover:border-[#F5E1A4] transition-colors"
             >
               Facebook
@@ -297,6 +304,12 @@ export function HomePage({ events, onNavigate }: HomePageProps) {
               href={SITE_INFO.instagramUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackInteraction('social_link_click', {
+                  platform: 'instagram',
+                  location: 'homepage',
+                })
+              }
               className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all"
             >
               Instagram

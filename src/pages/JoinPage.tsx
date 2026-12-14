@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Mail } from 'lucide-react';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { trackInteraction } from '../utils/analytics';
 
 export interface EmailSubscriber {
   id: string;
@@ -45,6 +46,7 @@ export function JoinPage({ onJoinList }: JoinPageProps) {
         email: email.trim().slice(0, 160),
         phone: phone.trim().slice(0, 40),
       });
+      trackInteraction('email_list_signup');
       setJoined(true);
     } catch {
       setError('Could not save your sign-up right now. Please try again in a moment.');
