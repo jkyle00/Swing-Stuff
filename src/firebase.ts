@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
@@ -73,6 +73,14 @@ export const SCHEMA_LIMITS = {
   },
   importerSettings: {
     endpointUrl: 300,
+  },
+  newsletterSettings: {
+    title: 200,
+    sheetId: 128,
+    sheetTab: 120,
+    formId: 128,
+    destinationUrl: 1000,
+    entryId: 64,
   },
 } as const;
 

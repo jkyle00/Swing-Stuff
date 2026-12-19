@@ -256,6 +256,81 @@
         }
       },
       "required": ["endpointUrl", "updatedBy", "updatedAt"]
+    },
+    "NewsletterSettings": {
+      "title": "NewsletterSettings",
+      "description": "Public Google Sheets / Google Form destination settings for the /join email list form.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["unconfigured", "apps_script", "google_form_post", "google_form_embed"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sheetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sheetTab": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "formId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "destinationUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "firstNameEntryId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastNameEntryId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fullNameEntryId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "emailEntryId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "phoneEntryId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "mode",
+        "title",
+        "sheetId",
+        "sheetTab",
+        "formId",
+        "destinationUrl",
+        "firstNameEntryId",
+        "lastNameEntryId",
+        "fullNameEntryId",
+        "emailEntryId",
+        "phoneEntryId",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -265,7 +340,7 @@
     },
     "/subscribers/{subscriberId}": {
       "schema": { "$ref": "#/entities/EmailSubscriber" },
-      "description": "Publicly creatable email list sign-ups; admin-only read and delete."
+      "description": "Legacy email list sign-ups (new writes disabled; admin-only read and delete for migration to Google Sheets)."
     },
     "/volunteers/{volunteerId}": {
       "schema": { "$ref": "#/entities/VolunteerSubmission" },
@@ -285,7 +360,7 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/ImporterSettings" },
-      "description": "Admin-only application settings including the external event importer URL."
+      "description": "Application settings: importer (admin-only) and newsletter (public read, admin write)."
     }
   }
 }

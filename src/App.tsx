@@ -44,6 +44,13 @@ import {
 import { getEventStartTimestampMs, isEventFinished } from './utils/eventLinkParser';
 import { applyRouteSeo } from './utils/seoManager';
 import { trackPageView } from './utils/analytics';
+import {
+  EMPTY_NEWSLETTER_SETTINGS,
+  isAllowedNewsletterUrl,
+  submitNewsletterToGoogle,
+  type NewsletterDestinationMode,
+  type NewsletterSettings,
+} from './utils/newsletterSubmit';
 
 const VALID_PATHS: RoutePath[] = [
   '/',
@@ -98,6 +105,9 @@ export default function App() {
   const [messages, setMessages] = useState<ContactSubmission[]>([]);
   const [adminRecords, setAdminRecords] = useState<AdminRecordEntry[]>([]);
   const [firestoreImporterUrl, setFirestoreImporterUrl] = useState('');
+  const [newsletterSettings, setNewsletterSettings] = useState<NewsletterSettings>(
+    EMPTY_NEWSLETTER_SETTINGS
+  );
 
   const seedAttemptedRef = useRef(false);
   const autoCleanedIdsRef = useRef<Set<string>>(new Set());
@@ -220,9 +230,49 @@ export default function App() {
       }
     );
 
+    const unsubNewsletter = onSnapshot(
+      doc(db, 'settings', 'newsletter'),
+      (snap) => {
+        if (!snap.exists()) {
+          setNewsletterSettings(EMPTY_NEWSLETTER_SETTINGS);
+          return;
+        }
+        const data = snap.data();
+        const rawMode = String(data.mode ?? 'unconfigured');
+        const mode: NewsletterDestinationMode =
+          rawMode === 'apps_script' ||
+          rawMode === 'google_form_post' ||
+          rawMode === 'google_form_embed'
+            ? rawMode
+            : 'unconfigured';
+        const destinationUrl = String(data.destinationUrl ?? '').trim();
+        if (mode === 'unconfigured' || !destinationUrl) {
+          setNewsletterSettings(EMPTY_NEWSLETTER_SETTINGS);
+          return;
+        }
+        setNewsletterSettings({
+          mode,
+          title: String(data.title ?? 'Swing Haven Contact List'),
+          sheetId: String(data.sheetId ?? ''),
+          sheetTab: String(data.sheetTab ?? ''),
+          formId: String(data.formId ?? ''),
+          destinationUrl,
+          firstNameEntryId: String(data.firstNameEntryId ?? ''),
+          lastNameEntryId: String(data.lastNameEntryId ?? ''),
+          fullNameEntryId: String(data.fullNameEntryId ?? ''),
+          emailEntryId: String(data.emailEntryId ?? ''),
+          phoneEntryId: String(data.phoneEntryId ?? ''),
+        });
+      },
+      (error) => {
+        console.warn('Could not load newsletter destination settings:', error);
+      }
+    );
+
     return () => {
       active = false;
       unsubscribe();
+      unsubNewsletter();
     };
   }, []);
 
@@ -452,18 +502,51 @@ export default function App() {
   };
 
   const handleJoinList = async (entry: Omit<EmailSubscriber, 'id' | 'createdAt'>) => {
-    const id = makeSafeDocId('sub');
-    const payload = {
-      firstName: entry.firstName.trim().slice(0, SCHEMA_LIMITS.subscriber.firstName),
-      lastName: entry.lastName.trim().slice(0, SCHEMA_LIMITS.subscriber.lastName),
-      email: entry.email.trim().slice(0, SCHEMA_LIMITS.subscriber.email),
-      phone: entry.phone.trim().slice(0, SCHEMA_LIMITS.subscriber.phone),
-      createdAt: serverTimestamp(),
-    };
+    await submitNewsletterToGoogle(newsletterSettings, entry);
+  };
+
+  const handleSaveNewsletterSettings = async (next: NewsletterSettings) => {
+    if (!user || !isAdmin) {
+      throw new Error('Admin sign-in is required.');
+    }
+    const cleanUrl = next.destinationUrl.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.destinationUrl);
+    if (!isAllowedNewsletterUrl(cleanUrl, next.mode)) {
+      throw new Error('Please enter a valid Google Sheets Apps Script or Google Form URL.');
+    }
     try {
-      await setDoc(doc(db, 'subscribers', id), payload);
+      await setDoc(doc(db, 'settings', 'newsletter'), {
+        mode: next.mode,
+        title: next.title.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.title),
+        sheetId: next.sheetId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.sheetId),
+        sheetTab: next.sheetTab.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.sheetTab),
+        formId: next.formId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.formId),
+        destinationUrl: cleanUrl,
+        firstNameEntryId: next.firstNameEntryId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.entryId),
+        lastNameEntryId: next.lastNameEntryId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.entryId),
+        fullNameEntryId: next.fullNameEntryId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.entryId),
+        emailEntryId: next.emailEntryId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.entryId),
+        phoneEntryId: next.phoneEntryId.trim().slice(0, SCHEMA_LIMITS.newsletterSettings.entryId),
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `subscribers/${id}`);
+      handleFirestoreError(err, OperationType.WRITE, 'settings/newsletter');
+    }
+  };
+
+  const handleDeleteSubscribers = async (ids: string[]) => {
+    if (!user || !isAdmin) {
+      throw new Error('Admin sign-in is required.');
+    }
+    if (ids.length === 0) return;
+    try {
+      const batch = writeBatch(db);
+      for (const id of ids) {
+        batch.delete(doc(db, 'subscribers', id));
+      }
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'subscribers');
     }
   };
 
@@ -665,7 +748,12 @@ export default function App() {
           <VolunteersPage onSubmitVolunteer={handleSubmitVolunteer} />
         )}
         {currentPath === '/contact' && <ContactPage onSubmitContact={handleSubmitContact} />}
-        {currentPath === '/join' && <JoinPage onJoinList={handleJoinList} />}
+        {currentPath === '/join' && (
+          <JoinPage
+            newsletterSettings={newsletterSettings}
+            onJoinList={handleJoinList}
+          />
+        )}
         {currentPath === '/admin' && (
           <AdminPage
             authReady={authReady}
@@ -678,7 +766,10 @@ export default function App() {
             messages={messages}
             adminRecords={adminRecords}
             importerServiceUrl={importerServiceUrl}
+            newsletterSettings={newsletterSettings}
             onSaveImporterUrl={handleSaveImporterUrl}
+            onSaveNewsletterSettings={handleSaveNewsletterSettings}
+            onDeleteSubscribers={handleDeleteSubscribers}
             onNavigate={navigate}
             onAddEvent={handleAddEvent}
             onUpdateEventCover={handleUpdateEventCover}

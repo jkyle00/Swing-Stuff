@@ -38,9 +38,11 @@ import {
 } from '../utils/coverImageUtils';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
 import { EventCoverPlaceholder } from '../components/EventCoverPlaceholder';
+import { GoogleSheetsNewsletterPanel } from '../components/GoogleSheetsNewsletterPanel';
 import { VolunteerSubmission } from './VolunteersPage';
 import { ContactSubmission } from './ContactPage';
 import { EmailSubscriber } from './JoinPage';
+import type { NewsletterSettings } from '../utils/newsletterSubmit';
 
 export interface AdminRecordEntry {
   id: string;
@@ -67,7 +69,10 @@ interface AdminPageProps {
   messages: ContactSubmission[];
   adminRecords: AdminRecordEntry[];
   importerServiceUrl: string;
+  newsletterSettings: NewsletterSettings;
   onSaveImporterUrl: (url: string) => Promise<void>;
+  onSaveNewsletterSettings: (next: NewsletterSettings) => Promise<void>;
+  onDeleteSubscribers: (ids: string[]) => Promise<void>;
   onNavigate: (path: RoutePath) => void;
   onAddEvent: (ev: Omit<SwingEvent, 'id'>) => Promise<void>;
   onUpdateEventCover: (id: string, coverImage: string) => Promise<void>;
@@ -100,7 +105,10 @@ export function AdminPage({
   messages,
   adminRecords,
   importerServiceUrl,
+  newsletterSettings,
   onSaveImporterUrl,
+  onSaveNewsletterSettings,
+  onDeleteSubscribers,
   onNavigate,
   onAddEvent,
   onUpdateEventCover,
@@ -1442,13 +1450,20 @@ export function AdminPage({
               </div>
             </div>
 
+            <GoogleSheetsNewsletterPanel
+              subscribers={subscribers}
+              newsletterSettings={newsletterSettings}
+              onSaveNewsletterSettings={onSaveNewsletterSettings}
+              onDeleteSubscribers={onDeleteSubscribers}
+            />
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="deco-frame bg-[#15120D] p-5">
                 <p className="font-display text-3xl font-semibold deco-gold-text tabular-nums">
                   {subscribers.length}
                 </p>
                 <p className="text-xs uppercase tracking-[0.14em] text-[#C8BCA2] mt-1">
-                  Email sign-ups
+                  Legacy Firebase sign-ups
                 </p>
               </div>
               <div className="deco-frame bg-[#15120D] p-5">
@@ -1503,7 +1518,7 @@ export function AdminPage({
             {subscribers.length > 0 && (
               <div className="deco-frame bg-[#15120D] p-7 space-y-4">
                 <h2 className="font-display text-2xl font-semibold deco-gold-text">
-                  Email subscribers ({subscribers.length})
+                  Legacy Firebase sign-ups ({subscribers.length})
                 </h2>
                 <div className="divide-y divide-[#D4AF37]/25">
                   {subscribers.map((sub) => (

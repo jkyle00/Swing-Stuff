@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Check, Mail } from 'lucide-react';
+import { Check, ExternalLink, Mail } from 'lucide-react';
 import { DecoDivider, PageIntro } from '../components/DecoMotif';
+import { SITE_INFO } from '../data/siteData';
 import { trackInteraction } from '../utils/analytics';
+import type { NewsletterSettings } from '../utils/newsletterSubmit';
 
 export interface EmailSubscriber {
   id: string;
@@ -13,10 +15,11 @@ export interface EmailSubscriber {
 }
 
 interface JoinPageProps {
+  newsletterSettings: NewsletterSettings;
   onJoinList: (entry: Omit<EmailSubscriber, 'id' | 'createdAt'>) => Promise<void>;
 }
 
-export function JoinPage({ onJoinList }: JoinPageProps) {
+export function JoinPage({ newsletterSettings, onJoinList }: JoinPageProps) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -24,6 +27,17 @@ export function JoinPage({ onJoinList }: JoinPageProps) {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [joined, setJoined] = useState(false);
+
+  const isEmbedMode =
+    newsletterSettings.mode === 'google_form_embed' &&
+    Boolean(newsletterSettings.destinationUrl);
+  const isCustomGoogleConfigured =
+    (newsletterSettings.mode === 'apps_script' ||
+      newsletterSettings.mode === 'google_form_post') &&
+    Boolean(newsletterSettings.destinationUrl);
+  const showPhoneField =
+    newsletterSettings.mode === 'apps_script' ||
+    Boolean(newsletterSettings.phoneEntryId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,8 +62,12 @@ export function JoinPage({ onJoinList }: JoinPageProps) {
       });
       trackInteraction('email_list_signup');
       setJoined(true);
-    } catch {
-      setError('Could not save your sign-up right now. Please try again in a moment.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save your sign-up right now. Please try again in a moment.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -90,7 +108,56 @@ export function JoinPage({ onJoinList }: JoinPageProps) {
 
           {/* Sign up Form */}
           <div className="lg:col-span-7 deco-frame deco-sunburst-panel p-7 sm:p-9">
-            {joined ? (
+            {isEmbedMode ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-2xl sm:text-3xl font-semibold deco-gold-text">
+                    Sign up
+                  </h2>
+                  <a
+                    href={newsletterSettings.destinationUrl.replace('?embedded=true', '')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#D4AF37] hover:text-[#FAF0CA] underline underline-offset-4"
+                  >
+                    Open in new tab <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+                <iframe
+                  title={newsletterSettings.title || 'Swing Haven Contact List'}
+                  src={newsletterSettings.destinationUrl}
+                  className="w-full min-h-[680px] bg-white border border-[#D4AF37]/40"
+                >
+                  Loading sign-up form...
+                </iframe>
+              </div>
+            ) : !isCustomGoogleConfigured ? (
+              <div className="space-y-4 py-4">
+                <div className="w-11 h-11 flex items-center justify-center deco-gold-gradient">
+                  <Mail className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <h2 className="font-display text-2xl font-semibold deco-gold-text">
+                  Email list sign-up is updating
+                </h2>
+                <p className="text-sm sm:text-base text-[#C8BCA2] leading-relaxed">
+                  We&apos;re connecting our sign-up form to our new Swing Haven Contact List. In
+                  the meantime, email us your name and email address and we&apos;ll add you right
+                  away.
+                </p>
+                <a
+                  href={`mailto:${SITE_INFO.email}?subject=${encodeURIComponent(
+                    'Add me to the Swing Haven email list'
+                  )}`}
+                  onClick={() =>
+                    trackInteraction('contact_email_click', { inquiry_type: 'email_list_fallback' })
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] deco-gold-gradient border border-[#F5E1A4]/60 transition-all"
+                >
+                  <Mail className="w-4 h-4" aria-hidden="true" />
+                  Email {SITE_INFO.email}
+                </a>
+              </div>
+            ) : joined ? (
               <div className="space-y-4 py-4">
                 <div className="w-11 h-11 flex items-center justify-center deco-gold-gradient">
                   <Check className="w-5 h-5" />
@@ -180,22 +247,24 @@ export function JoinPage({ onJoinList }: JoinPageProps) {
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="join-phone"
-                    className="block text-xs font-semibold uppercase tracking-[0.12em] text-[#F3DE9D] mb-1.5"
-                  >
-                    Phone (optional)
-                  </label>
-                  <input
-                    id="join-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="(555) 123-4567"
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#0B0A08] border border-[#D4AF37]/35 text-[#F5EEDB] placeholder:text-[#7D7461] focus:border-[#F3DE9D] focus:outline-none"
-                  />
-                </div>
+                {showPhoneField && (
+                  <div>
+                    <label
+                      htmlFor="join-phone"
+                      className="block text-xs font-semibold uppercase tracking-[0.12em] text-[#F3DE9D] mb-1.5"
+                    >
+                      Phone (optional)
+                    </label>
+                    <input
+                      id="join-phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="(555) 123-4567"
+                      className="w-full px-3.5 py-2.5 text-sm bg-[#0B0A08] border border-[#D4AF37]/35 text-[#F5EEDB] placeholder:text-[#7D7461] focus:border-[#F3DE9D] focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 {error && (
                   <p className="text-xs font-medium text-[#F5A8A3]" role="alert">

@@ -163,6 +163,37 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNewsletterSettings(data) {
+      return data.keys().hasAll([
+        'mode', 'title', 'sheetId', 'sheetTab', 'formId', 'destinationUrl',
+        'firstNameEntryId', 'lastNameEntryId', 'fullNameEntryId',
+        'emailEntryId', 'phoneEntryId', 'updatedBy', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'mode', 'title', 'sheetId', 'sheetTab', 'formId', 'destinationUrl',
+        'firstNameEntryId', 'lastNameEntryId', 'fullNameEntryId',
+        'emailEntryId', 'phoneEntryId', 'updatedBy', 'updatedAt'
+      ])
+      && data.mode in ['unconfigured', 'apps_script', 'google_form_post', 'google_form_embed']
+      && data.title is string && data.title.size() <= 200
+      && data.sheetId is string && data.sheetId.size() <= 128
+      && data.sheetTab is string && data.sheetTab.size() <= 120
+      && data.formId is string && data.formId.size() <= 128
+      && data.destinationUrl is string && data.destinationUrl.size() <= 1000
+      && (
+        (data.mode == 'unconfigured' && data.destinationUrl == '')
+        || (data.mode == 'apps_script' && data.destinationUrl.matches('^https://script\\.google\\.com/macros/s/[a-zA-Z0-9_\\-]+/exec/?$'))
+        || ((data.mode == 'google_form_post' || data.mode == 'google_form_embed') && data.destinationUrl.matches('^https://docs\\.google\\.com/forms/[^\\s]+$'))
+      )
+      && data.firstNameEntryId is string && data.firstNameEntryId.size() <= 64
+      && data.lastNameEntryId is string && data.lastNameEntryId.size() <= 64
+      && data.fullNameEntryId is string && data.fullNameEntryId.size() <= 64
+      && data.emailEntryId is string && data.emailEntryId.size() <= 64
+      && data.phoneEntryId is string && data.phoneEntryId.size() <= 64
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Public dance calendar events (publicly readable; admin-only writes)
@@ -189,13 +220,11 @@ service cloud.firestore {
       allow delete: if hasVerifiedEmail() && isValidId(eventId) && isAdmin();
     }
 
-    // Email list subscribers (PII: public create only; admin-only read/delete)
+    // Legacy email list subscribers (new sign-ups routed to Google Sheets/Forms; admin-only read/delete for migration)
     match /subscribers/{subscriberId} {
       allow get: if hasVerifiedEmail() && isValidId(subscriberId) && isAdmin();
       allow list: if hasVerifiedEmail() && isAdmin();
-      allow create: if isValidId(subscriberId)
-        && isValidSubscriber(incoming())
-        && incoming().createdAt == request.time;
+      allow create: if false;
       allow update: if false;
       allow delete: if hasVerifiedEmail() && isValidId(subscriberId) && isAdmin();
     }
@@ -252,23 +281,25 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Admin-only importer endpoint configuration
+    // Application configuration (importer is admin-only; newsletter destination URL is publicly readable for /join)
     match /settings/{settingId} {
-      allow get: if hasVerifiedEmail()
-        && isValidId(settingId)
-        && settingId == 'importer'
-        && isAdmin();
+      allow get: if isValidId(settingId) && (
+        settingId == 'newsletter' ||
+        (settingId == 'importer' && hasVerifiedEmail() && isAdmin())
+      );
       allow list: if false;
       allow create, update: if hasVerifiedEmail()
         && isValidId(settingId)
-        && settingId == 'importer'
-        && isValidImporterSettings(incoming())
+        && isAdmin()
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && (
+          (settingId == 'importer' && isValidImporterSettings(incoming())) ||
+          (settingId == 'newsletter' && isValidNewsletterSettings(incoming()))
+        );
       allow delete: if hasVerifiedEmail()
         && isValidId(settingId)
-        && settingId == 'importer'
+        && (settingId == 'importer' || settingId == 'newsletter')
         && isAdmin();
     }
   }
